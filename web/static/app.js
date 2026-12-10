@@ -559,8 +559,7 @@ function renderShots(el) {
   el.innerHTML = `
     <div class="panel-head"><h2>${esc(playName.toUpperCase())}${hold ? " (LAST SHOT)" : ""}. WHICH SHOT?</h2><span class="hint">keys 2 / 3</span></div>
     ${reveal}
-    <div class="grid shots">${shots}</div>
-    <button class="back" data-back>◀ Pick a different play</button>`;
+    <div class="grid shots">${shots}</div>`;
 }
 
 function renderDefense(el) {
@@ -650,7 +649,8 @@ $("summary").addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || busy || $("summary").open) return;
-  if (e.key === "Escape" && ui.mode !== "main") {
+  // Esc backs out of the last-shot play picker. Once a play is picked, you're committed to it.
+  if (e.key === "Escape" && ui.mode === "holdPlay") {
     ui = { mode: "main" };
     return renderControls();
   }
