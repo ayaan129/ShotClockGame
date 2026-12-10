@@ -129,3 +129,22 @@ def test_run_out_the_clock_over_http(monkeypatch):
     res = client.post(f"/api/games/{g['id']}/actions", json={"type": "run_out"})
     assert res.status_code == 200
     assert res.json()["is_over"] and res.json()["result"] == "WIN"
+
+
+def test_old_games_are_dropped(monkeypatch):
+    from web import app as web_app
+    g = new_game(seed=7)
+    s = web_app.sessions[g["id"]]
+    s.last_used -= web_app.SESSION_TTL_SECONDS + 1     # pretend it sat idle too long
+    new_game(seed=8)                                   # a new game tidies up
+    res = client.get(f"/api/games/{g['id']}")
+    assert res.status_code == 404
+    assert "expired" in res.json()["detail"]
+
+
+def test_session_count_is_capped(monkeypatch):
+    from web import app as web_app
+    monkeypatch.setattr(web_app, "MAX_SESSIONS", 3)
+    ids = [new_game(seed=i)["id"] for i in range(6)]
+    assert len(web_app.sessions) <= 4                  # pruned before each new game is added
+    assert ids[-1] in web_app.sessions

@@ -1,0 +1,15 @@
+# Render Blueprint: one free web service running the FastAPI app.
+# On render.com: New > Blueprint, pick this repo, and it reads this file.
+services:
+  - type: web
+    name: clutch-time
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # One process: games are kept in that process's memory.
+    startCommand: uvicorn web.app:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5

@@ -41,11 +41,14 @@ async function api(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
-    throw new Error(detail || `Request failed (${res.status})`);
+    const err = new Error(detail || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
 
+let expired = false;
 async function withBusy(fn) {
   if (busy) return;
   busy = true;
@@ -54,9 +57,15 @@ async function withBusy(fn) {
     await fn();
   } catch (err) {
     toast(err.message);
+    // The server forgot this game (it restarted or slept): deal a new one.
+    if (err.status === 404 && game) expired = true;
   } finally {
     busy = false;
     setDisabled(false);
+  }
+  if (expired) {
+    expired = false;
+    newGame("random");
   }
 }
 

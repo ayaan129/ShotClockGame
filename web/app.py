@@ -9,8 +9,9 @@ Game method calls and Game state into JSON. The page in web/static/ draws it.
 """
 
 import random
+import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -36,10 +37,26 @@ class Session:
     game: Game
     mode: str
     seed: int | None
+    last_used: float = field(default_factory=time.monotonic)
 
 
-# In memory: fine for playing locally. A real deployment would keep these in Postgres/Redis.
+# Games live in memory, so a restart ends them; the page starts a fresh game
+# when that happens. Old games are dropped so memory stays bounded when the
+# game is public: anything idle for SESSION_TTL_SECONDS, and the oldest past
+# MAX_SESSIONS.
+SESSION_TTL_SECONDS = 2 * 60 * 60
+MAX_SESSIONS = 5_000
 sessions: dict[str, Session] = {}
+
+
+def prune_sessions(now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    for game_id in [g for g, s in sessions.items() if now - s.last_used > SESSION_TTL_SECONDS]:
+        del sessions[game_id]
+    if len(sessions) > MAX_SESSIONS:
+        oldest = sorted(sessions, key=lambda g: sessions[g].last_used)
+        for game_id in oldest[: len(sessions) - MAX_SESSIONS]:
+            del sessions[game_id]
 
 
 # ---------------------------------------------------------------------------
@@ -121,8 +138,10 @@ def game_view(game_id: str, session: Session) -> dict:
 
 def get_session(game_id: str) -> Session:
     if game_id not in sessions:
-        raise HTTPException(404, "No game with that id. Start a new one.")
-    return sessions[game_id]
+        raise HTTPException(404, "That game has expired. Starting a new one.")
+    session = sessions[game_id]
+    session.last_used = time.monotonic()
+    return session
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +161,7 @@ def new_game(req: NewGameRequest) -> dict:
     else:
         seed = req.seed if req.seed is not None else random.randrange(10_000)
         scenario = scenarios.random_scenario(random.Random(seed))
+    prune_sessions()
     game_id = uuid.uuid4().hex
     sessions[game_id] = Session(Game(scenario), req.mode, seed)
     return game_view(game_id, sessions[game_id])
