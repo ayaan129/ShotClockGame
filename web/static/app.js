@@ -272,13 +272,19 @@ function sidePanel(g, team, which) {
 
 // One team's end of the score bar. Home sits on the left, like a real arena board.
 function bugTeam(g, team, score, { isUser, isHome }) {
-  const hasBall = !g.is_over && g.user_has_ball === isUser;
   const scoreEl = `<span class="led score" data-score="${isUser ? "user" : "opp"}">${score}</span>`;
-  const you = isUser ? '<span class="you">★YOU</span>' : "";
-  const poss = hasBall ? `<span class="poss" title="Has the ball">${isHome ? "◀" : "▶"}</span>` : "";
+  const you = isUser ? '<span class="you">★<span class="you-word">YOU</span></span>' : "";
   return isHome
-    ? `<div class="bug-team left">${chip(team)}${you}${scoreEl}${poss}</div>`
-    : `<div class="bug-team right">${poss}${scoreEl}${you}${chip(team)}</div>`;
+    ? `<div class="bug-team left">${chip(team)}${you}${scoreEl}</div>`
+    : `<div class="bug-team right">${scoreEl}${you}${chip(team)}</div>`;
+}
+
+// Possession lights built into the clock box, one pointing at each team. The
+// one for the team with the ball is lit; both always take the same space.
+function possArrow(g, team, isHome) {
+  const lit = !g.is_over && g.user_has_ball === (team === g.user);
+  return `<span class="poss ${isHome ? "home" : "away"} ${lit ? "on" : ""}"
+    ${lit ? `title="${esc(team.abbreviation)} ball"` : 'aria-hidden="true"'}>${isHome ? "◀" : "▶"}</span>`;
 }
 
 function renderJumbotron(before) {
@@ -300,8 +306,12 @@ function renderJumbotron(before) {
         <div class="bug">
           ${bugTeam(g, home, homeIsUser ? g.user_score : g.opp_score, { isUser: homeIsUser, isHome: true })}
           <div class="bug-mid">
-            <span class="period">${g.is_over ? "FINAL" : periodShort(g.period)}</span>
-            <span class="clock ${low ? "low" : ""}">${clock(g.seconds_left)}</span>
+            ${possArrow(g, home, true)}
+            <div class="time">
+              <span class="period">${g.is_over ? "FINAL" : periodShort(g.period)}</span>
+              <span class="clock ${low ? "low" : ""}">${clock(g.seconds_left)}</span>
+            </div>
+            ${possArrow(g, away, false)}
           </div>
           ${bugTeam(g, away, homeIsUser ? g.opp_score : g.user_score, { isUser: !homeIsUser, isHome: false })}
         </div>
