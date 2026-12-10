@@ -1,0 +1,105 @@
+"""
+Data models for the Clutch Time engine.
+
+These are just containers for data. No game logic lives here.
+Everything else in the engine passes these objects around.
+"""
+
+from dataclasses import dataclass, field
+from enum import Enum
+
+
+# ---------------------------------------------------------------------------
+# Choices the player can make
+# ---------------------------------------------------------------------------
+
+class PlayType(Enum):
+    ISOLATION = "isolation"
+    PICK_AND_ROLL = "pick_and_roll"
+    RUN_A_SET = "run_a_set"
+
+
+class ShotType(Enum):
+    TWO = 2
+    THREE = 3
+
+
+class DefenseType(Enum):
+    MAN_PRESSURE = "man_pressure"
+    ZONE = "zone"
+    PREVENT_THREES = "prevent_threes"
+
+
+class SituationalAction(Enum):
+    TIMEOUT = "timeout"
+    FOUL = "foul"
+    HOLD_FOR_LAST_SHOT = "hold_for_last_shot"
+    CATCH_AND_SHOOT = "catch_and_shoot"   # only right after a timeout
+    GO_FOR_STEAL = "go_for_steal"         # on defense: win the ball back or give up a layup
+    RUN_OUT_CLOCK = "run_out_clock"       # ahead, inside the shot clock: dribble it out
+
+
+class MatchupTag(Enum):
+    """How a play matches up. Revealed to the player after they pick it."""
+    WEAKNESS = "🔥 Their weakness"
+    EVEN = "➖ Even matchup"
+    STRENGTH = "🧱 They defend this well"
+
+
+# ---------------------------------------------------------------------------
+# Teams
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Team:
+    name: str
+    abbreviation: str
+    two_pt_pct: float        # e.g. 0.54
+    three_pt_pct: float      # e.g. 0.36
+    ft_pct: float            # e.g. 0.78
+    # Points per possession by play type. Hard-coded for now, real NBA data later.
+    offense_ppp: dict[PlayType, float] = field(default_factory=dict)
+    defense_ppp_allowed: dict[PlayType, float] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Scenario + live game state
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Scenario:
+    """The daily setup. Everyone gets the same one each day."""
+    user_team: Team
+    opponent: Team
+    user_is_home: bool
+    score_diff: int          # from the user's side: -4 means down 4
+    seconds_left: int        # between 90 and 180
+    user_timeouts: int
+    user_has_ball: bool
+
+
+@dataclass
+class GameState:
+    """Everything that changes while a game is played."""
+    user_score: int
+    opp_score: int
+    seconds_left: int
+    user_timeouts: int
+    user_has_ball: bool
+    play_log: list[str] = field(default_factory=list)   # play-by-play lines
+    is_over: bool = False
+    inbounds_play_pending: bool = False   # after a timeout: catch-and-shoot is on offer
+    period: int = 4                       # 4 = 4th quarter, 5 = 1st overtime, 6 = 2nd...
+
+    @property
+    def score_diff(self) -> int:
+        return self.user_score - self.opp_score
+
+
+@dataclass
+class PossessionResult:
+    """What happened on one possession. The UI turns this into play-by-play."""
+    points: int
+    seconds_used: int
+    description: str
+    turnover: bool = False

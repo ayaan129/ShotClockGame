@@ -1,0 +1,226 @@
+"""
+The web version: a small FastAPI app around the engine.
+
+    uvicorn web.app:app --reload
+    then open http://127.0.0.1:8000
+
+All game logic stays in engine/. This file only turns HTTP requests into
+Game method calls and Game state into JSON. The page in web/static/ draws it.
+"""
+
+import random
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from engine import probability, scenarios, simulation
+from engine.game import Game, period_name
+from engine.models import DefenseType, PlayType, ShotType, Team
+from web.team_colors import colors_for
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+CATCH_AND_SHOOT = "catch_and_shoot"
+
+app = FastAPI(title="Clutch Time")
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@dataclass
+class Session:
+    game: Game
+    mode: str
+    seed: int | None
+
+
+# In memory: fine for playing locally. A real deployment would keep these in Postgres/Redis.
+sessions: dict[str, Session] = {}
+
+
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+
+class NewGameRequest(BaseModel):
+    mode: Literal["random", "daily"] = "random"
+    seed: int | None = None
+
+
+class ActionRequest(BaseModel):
+    type: Literal["offense", "defense", "timeout", "catch_and_shoot", "hold", "foul", "steal", "run_out"]
+    play: PlayType | None = None
+    shot: ShotType | None = None
+    defense: DefenseType | None = None
+
+
+# ---------------------------------------------------------------------------
+# Responses
+# ---------------------------------------------------------------------------
+
+def team_view(team: Team) -> dict:
+    return {
+        "name": team.name,
+        "abbreviation": team.abbreviation,
+        "two_pt_pct": team.two_pt_pct,
+        "three_pt_pct": team.three_pt_pct,
+        "ft_pct": team.ft_pct,
+        "colors": colors_for(team.abbreviation),
+    }
+
+
+PLAYS = [
+    {
+        "id": play.value,
+        "name": simulation.PLAY_NAMES[play],
+        "seconds": list(simulation.CLOCK_USAGE[play]),
+        "turnover_risk": probability.turnover_probability(play),
+    }
+    for play in PlayType
+]
+
+TUNING = {
+    "catch_and_shoot_seconds": list(simulation.CATCH_AND_SHOOT_SECONDS),
+    "catch_and_shoot_turnover_risk": probability.CATCH_AND_SHOOT_TURNOVER_RATE,
+    "steal_success_rate": probability.STEAL_SUCCESS_RATE,
+}
+
+
+def game_view(game_id: str, session: Session) -> dict:
+    game, s, sc = session.game, session.game.state, session.game.scenario
+    return {
+        "id": game_id,
+        "mode": session.mode,
+        "seed": session.seed,
+        "user": team_view(sc.user_team),
+        "opponent": team_view(sc.opponent),
+        "user_is_home": sc.user_is_home,
+        "start_score_diff": sc.score_diff,
+        "start_seconds": sc.seconds_left,
+        "user_score": s.user_score,
+        "opp_score": s.opp_score,
+        "seconds_left": s.seconds_left,
+        "period": s.period,
+        "period_name": period_name(s.period),
+        "user_timeouts": s.user_timeouts,
+        "user_has_ball": s.user_has_ball,
+        "inbounds_play_pending": s.inbounds_play_pending,
+        "actions": [a.value for a in game.available_situational_actions()],
+        "cpu_may_foul": game.cpu_may_foul(),
+        "plays": PLAYS,
+        "tuning": TUNING,
+        "log": s.play_log,
+        "is_over": s.is_over,
+        "result": game.result() if s.is_over else None,
+    }
+
+
+def get_session(game_id: str) -> Session:
+    if game_id not in sessions:
+        raise HTTPException(404, "No game with that id. Start a new one.")
+    return sessions[game_id]
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.post("/api/games")
+def new_game(req: NewGameRequest) -> dict:
+    if req.mode == "daily":
+        seed = None
+        scenario = scenarios.daily_scenario()
+    else:
+        seed = req.seed if req.seed is not None else random.randrange(10_000)
+        scenario = scenarios.random_scenario(random.Random(seed))
+    game_id = uuid.uuid4().hex
+    sessions[game_id] = Session(Game(scenario), req.mode, seed)
+    return game_view(game_id, sessions[game_id])
+
+
+@app.get("/api/games/{game_id}")
+def get_game(game_id: str) -> dict:
+    return game_view(game_id, get_session(game_id))
+
+
+@app.get("/api/games/{game_id}/shots")
+def shot_options(game_id: str, play: str) -> dict:
+    """
+    Make chances for a play the user has picked, plus the matchup reveal.
+    play is a PlayType value, or "catch_and_shoot" for the inbounds play.
+    """
+    game = get_session(game_id).game
+    sc = game.scenario
+    if play == CATCH_AND_SHOOT:
+        play_type, matchup = None, None
+    else:
+        try:
+            play_type = PlayType(play)
+        except ValueError:
+            raise HTTPException(422, f"Unknown play: {play}")
+        matchup = probability.matchup_tag(sc.user_team, sc.opponent, play_type).name.lower()
+
+    def before_boosts(shot: ShotType) -> float:
+        if play_type is None:
+            return probability.catch_and_shoot_probability(sc.user_team, shot, sc.user_is_home)
+        return probability.shot_probability(sc.user_team, sc.opponent, play_type, shot, None, sc.user_is_home)
+
+    return {
+        "play": play,
+        "matchup": matchup,
+        "shots": [
+            {
+                "value": shot.value,
+                "name": simulation.SHOT_NAMES[shot],
+                "base_pct": round(before_boosts(shot), 4),
+                "boosts": [
+                    {"id": b.value, "amount": probability.BOOST_AMOUNTS[b]}
+                    for b in game.shot_boosts(play_type, shot)
+                ],
+                "pct": round(game.shot_chance(play_type, shot), 4),
+            }
+            for shot in ShotType
+        ],
+    }
+
+
+def _needs(value, name: str):
+    if value is None:
+        raise ValueError(f"This action needs a {name}.")
+    return value
+
+
+@app.post("/api/games/{game_id}/actions")
+def take_action(game_id: str, action: ActionRequest) -> dict:
+    session = get_session(game_id)
+    game = session.game
+    try:
+        match action.type:
+            case "offense":
+                game.play_offense(_needs(action.play, "play"), _needs(action.shot, "shot"))
+            case "defense":
+                game.play_defense(_needs(action.defense, "defense"))
+            case "timeout":
+                game.use_timeout()
+            case "catch_and_shoot":
+                game.catch_and_shoot(_needs(action.shot, "shot"))
+            case "hold":
+                game.hold_for_last_shot(_needs(action.play, "play"), _needs(action.shot, "shot"))
+            case "foul":
+                game.foul()
+            case "steal":
+                game.go_for_steal()
+            case "run_out":
+                game.run_out_clock()
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return game_view(game_id, session)

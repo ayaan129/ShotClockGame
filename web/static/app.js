@@ -1,0 +1,658 @@
+// Clutch Time web UI. All game logic lives on the server (engine/);
+// this file only draws the state it gets back and sends button presses.
+// The arena behind the page (crowd, court) is in arena.js.
+
+const DEFENSES = [
+  { id: "man_pressure", name: "Press", desc: "Forces turnovers, but gives up easier shots" },
+  { id: "zone", name: "Zone", desc: "Takes away 2s, leaves 3s more open" },
+  { id: "prevent_threes", name: "Prevent", desc: "Takes away 3s, opens up the lane" },
+];
+
+const BOOSTS = {
+  weakness: "🔥 WEAKNESS",
+  good_look: "✅ GOOD LOOK",
+  clutch_three: "🧊 CLUTCH 3",
+};
+
+const REVEALS = {
+  weakness: "🔥 You found their weakness!",
+  even: "➖ Even matchup.",
+  strength: "🧱 They defend this well.",
+};
+
+let game = null;            // latest state from the server
+let ui = { mode: "main" };  // main | shots (a play picked) | holdPlay (picking the last play)
+let entries = [];           // play-by-play with clock, score and tone, oldest first
+let message = null;         // the jumbotron's big line: { text, tone }
+let busy = false;
+
+const $ = (id) => document.getElementById(id);
+const pct = (x) => `${Math.round(x * 100)}%`;
+const pct1 = (x) => `${(x * 100).toFixed(1)}%`;
+const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------------------------------------------------------------------------
+// Server calls
+// ---------------------------------------------------------------------------
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
+    throw new Error(detail || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+async function withBusy(fn) {
+  if (busy) return;
+  busy = true;
+  setDisabled(true);
+  try {
+    await fn();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    busy = false;
+    setDisabled(false);
+  }
+}
+
+function newGame(mode, seed = null) {
+  return withBusy(async () => {
+    game = await api("/api/games", { method: "POST", body: JSON.stringify({ mode, seed }) });
+    ui = { mode: "main" };
+    entries = [periodEntry(game)];
+    message = openingMessage(game);
+    setTeams(game);
+    render({ fresh: true });
+  });
+}
+
+function act(body) {
+  return withBusy(async () => {
+    const before = game;
+    game = await api(`/api/games/${game.id}/actions`, { method: "POST", body: JSON.stringify(body) });
+    ui = { mode: "main" };
+    recordNewLines(before, game);
+    message = describeMoment(before, game);
+    react(before, game);
+    render({ before });
+  });
+}
+
+function pickPlay(play, hold = false) {
+  return withBusy(async () => {
+    const info = await api(`/api/games/${game.id}/shots?play=${encodeURIComponent(play)}`);
+    ui = { mode: "shots", play, hold, info };
+    render();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Teams, home court and the crowd
+// ---------------------------------------------------------------------------
+
+const homeTeam = (g) => (g.user_is_home ? g.user : g.opponent);
+const awayTeam = (g) => (g.user_is_home ? g.opponent : g.user);
+
+function setTeams(g) {
+  const home = homeTeam(g).colors;
+  const away = awayTeam(g).colors;
+  const root = document.documentElement.style;
+  root.setProperty("--home", home.primary);
+  root.setProperty("--home-2", home.secondary);
+  root.setProperty("--away", away.primary);
+  root.setProperty("--away-2", away.secondary);
+  root.setProperty("--band-fg", textOn(home.primary));
+  Arena.setTeams(home, away);
+  clearTimeout(celebrateTimer);
+  $("band").classList.remove("celebrate");
+  Arena.setTension(0);
+}
+
+// Score changes and stops make the right side of the crowd go wild.
+function react(before, after) {
+  const userSide = after.user_is_home ? "home" : "away";
+  const oppSide = after.user_is_home ? "away" : "home";
+  const userPts = after.user_score - before.user_score;
+  const oppPts = after.opp_score - before.opp_score;
+  if (userPts > 0) Arena.cheer(userSide, userPts >= 3 ? 1 : 0.7);
+  if (oppPts > 0) Arena.cheer(oppSide, oppPts >= 3 ? 1 : 0.7);
+  const homePts = after.user_is_home ? userPts : oppPts;
+  if (homePts > 0) celebrateHome();
+  const stop = !before.user_has_ball && oppPts === 0 && after.log.length > before.log.length;
+  if (stop) Arena.cheer(userSide, 0.45);
+  Arena.setTension(after.is_over ? 0 : after.seconds_left <= 30 ? 1 : after.seconds_left <= 60 ? 0.5 : 0);
+  if (after.is_over) {
+    const homeWon = (after.user_is_home && after.result === "WIN") || (!after.user_is_home && after.result === "LOSS");
+    if (after.result !== "PUSH") Arena.cheer(homeWon ? "home" : "away", 1);
+  }
+}
+
+// A home bucket turns the arena's accent lights and the ring band green.
+let celebrateTimer;
+function celebrateHome() {
+  Arena.celebrate();
+  const band = $("band");
+  band.classList.remove("celebrate");
+  void band.offsetWidth;            // restart the blink if it's already running
+  band.classList.add("celebrate");
+  clearTimeout(celebrateTimer);
+  celebrateTimer = setTimeout(() => band.classList.remove("celebrate"), 3000);
+}
+
+// The jumbotron's big line for what just happened.
+function describeMoment(before, after) {
+  if (after.period > before.period) return { text: after.period === 5 ? "OVERTIME!" : `${periodShort(after.period)}!`, tone: "neutral" };
+  if (after.is_over) {
+    return { text: `FINAL · ${after.result === "WIN" ? "YOU WIN!" : after.result === "LOSS" ? "YOU LOSE" : "TIE GAME"}`,
+             tone: after.result === "WIN" ? "good" : after.result === "LOSS" ? "bad" : "neutral" };
+  }
+  const line = after.log[after.log.length - 1] || "";
+  const userPts = after.user_score - before.user_score;
+  const oppPts = after.opp_score - before.opp_score;
+  const wasOffense = before.user_has_ball;
+  if (/timeout/i.test(line)) return { text: "TIMEOUT", tone: "neutral" };
+  if (/free throws/i.test(line)) {
+    // Your free throws after their foul, or theirs after yours.
+    const made = wasOffense ? userPts : oppPts;
+    const good = wasOffense ? made === 2 : made === 0;
+    const bad = wasOffense ? made === 0 : made === 2;
+    return { text: `${wasOffense ? "FOULED · " : ""}FREE THROWS ${made}/2`, tone: good ? "good" : bad ? "bad" : "neutral" };
+  }
+  if (/steal/i.test(line)) return /GOT IT/.test(line) ? { text: "STOLEN!", tone: "good" } : { text: "BEATEN!", tone: "bad" };
+  if (userPts === 3) return { text: "FROM DOWNTOWN!", tone: "good" };
+  if (userPts > 0) return { text: "BUCKET!", tone: "good" };
+  if (oppPts > 0) return { text: `${after.opponent.abbreviation} SCORES`, tone: "bad" };
+  if (/turnover/i.test(line)) return wasOffense ? { text: "TURNOVER", tone: "bad" } : { text: "TAKEAWAY!", tone: "good" };
+  return wasOffense ? { text: "NO GOOD", tone: "bad" } : { text: "DEFENSE!", tone: "good" };
+}
+
+// Readable text on any team color.
+function textOn(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255];
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "#07090d" : "#ffffff";
+}
+
+// ---------------------------------------------------------------------------
+// Play-by-play bookkeeping
+// ---------------------------------------------------------------------------
+
+// The short name of a period, for the scoreboard: 4TH, OT, 2OT...
+const periodShort = (period) => (period === 4 ? "4TH" : period === 5 ? "OT" : `${period - 4}OT`);
+
+// A section heading in the summary, at the start of a period.
+function periodEntry(g, text = "") {
+  return { kind: "period", title: g.period_name.toUpperCase(), text,
+           when: clock(g.seconds_left), score: `${g.user_score}-${g.opp_score}` };
+}
+
+// Lines from one action, oldest first. When regulation (or an overtime) ends
+// tied, the engine logs a "Tied at the end..." line and starts the next period
+// in the same action, so the lines before it belong to the old period at 0:00.
+function recordNewLines(before, after) {
+  const fresh = after.log.slice(before.log.length);
+  const tone = after.user_score > before.user_score ? "good" : after.opp_score > before.opp_score ? "bad" : "";
+  const score = `${after.user_score}-${after.opp_score}`;
+  let inNewPeriod = after.period === before.period;
+  for (const text of fresh) {
+    if (!inNewPeriod && /^Tied at the end/.test(text)) {
+      entries.push(periodEntry(after, text));
+      inNewPeriod = true;
+      continue;
+    }
+    entries.push({ text, tone, score, when: inNewPeriod ? clock(after.seconds_left) : "0:00" });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+function render({ before = null, fresh = false } = {}) {
+  renderJumbotron(before);
+  if (fresh) {
+    Band.show({ text: openingMessage(game).text }, branding(game));
+  } else if (before && game.is_over) {
+    const final = finalBand(game);
+    Band.show(final, final);
+  } else if (before && game.log.length > before.log.length) {
+    const tone = game.is_over
+      ? { WIN: "good", LOSS: "bad", PUSH: "" }[game.result]
+      : entries.at(-1)?.tone || "";
+    Band.show({ text: game.log[game.log.length - 1], tag: bandTag(before, game), tone }, branding(game));
+  }
+  renderControls();
+}
+
+// The main screen's first line, from the score you inherit.
+function openingMessage(g) {
+  const d = g.start_score_diff;
+  if (d < 0) return { text: "COMEBACK TIME", tone: "neutral" };
+  if (d > 0) return { text: "CLOSE IT OUT", tone: "neutral" };
+  return { text: "ALL TIED UP", tone: "neutral" };
+}
+
+function chip(team) {
+  const c = team.colors;
+  return `<span class="team-chip" style="--chip-bg:${c.primary};--chip-fg:${textOn(c.primary)};--chip-edge:${c.secondary}">${esc(team.abbreviation)}</span>`;
+}
+
+// A side panel of the cube: the team's color strip, your timeouts (the game only
+// tracks yours), and a lamp that lights for whoever has the ball.
+function sidePanel(g, team, which) {
+  const isUser = team === g.user;
+  const hasBall = !g.is_over && g.user_has_ball === isUser;
+  const dots = isUser
+    ? `<span class="side-label">T.O.</span>
+       <div class="side-dots">${[0, 1, 2].map((i) => `<span class="to ${i < g.user_timeouts ? "on" : ""}"></span>`).join("")}</div>`
+    : "";
+  return `
+    <div class="face side ${which}">
+      <div class="side-screen led-screen" style="--strip:${team.colors.primary};--strip-2:${team.colors.secondary}">
+        <span class="side-strip" aria-hidden="true"></span>
+        ${dots}
+        <span class="lamp ${hasBall ? "on" : ""}" title="${hasBall ? `${esc(team.abbreviation)} ball` : ""}"></span>
+      </div>
+    </div>`;
+}
+
+// One team's end of the score bar. Home sits on the left, like a real arena board.
+function bugTeam(g, team, score, { isUser, isHome }) {
+  const hasBall = !g.is_over && g.user_has_ball === isUser;
+  const scoreEl = `<span class="led score" data-score="${isUser ? "user" : "opp"}">${score}</span>`;
+  const you = isUser ? '<span class="you">★YOU</span>' : "";
+  const poss = hasBall ? `<span class="poss" title="Has the ball">${isHome ? "◀" : "▶"}</span>` : "";
+  return isHome
+    ? `<div class="bug-team left">${chip(team)}${you}${scoreEl}${poss}</div>`
+    : `<div class="bug-team right">${poss}${scoreEl}${you}${chip(team)}</div>`;
+}
+
+function renderJumbotron(before) {
+  const g = game;
+  const home = homeTeam(g);
+  const away = awayTeam(g);
+  const homeIsUser = g.user_is_home;
+  const low = g.seconds_left <= 24 && !g.is_over;
+  const flash = before && message?.tone === "good";
+
+  $("scoreboard").innerHTML = `
+    ${sidePanel(g, home, "left")}
+    <div class="face front">
+      <div class="main-screen led-screen">
+        <div class="video ${flash ? "flash" : ""}">
+          <div class="message ${message?.tone || ""} ${before ? "pop" : ""}">${esc(message?.text || "")}</div>
+          <div class="video-sub">${esc(away.abbreviation)} @ ${esc(home.abbreviation)} · ${g.is_over ? (g.period > 4 ? `FINAL/${periodShort(g.period)}` : "FINAL") : esc(g.period_name.toUpperCase())}</div>
+        </div>
+        <div class="bug">
+          ${bugTeam(g, home, homeIsUser ? g.user_score : g.opp_score, { isUser: homeIsUser, isHome: true })}
+          <div class="bug-mid">
+            <span class="period">${g.is_over ? "FINAL" : periodShort(g.period)}</span>
+            <span class="clock ${low ? "low" : ""}">${clock(g.seconds_left)}</span>
+          </div>
+          ${bugTeam(g, away, homeIsUser ? g.opp_score : g.user_score, { isUser: !homeIsUser, isHome: false })}
+        </div>
+      </div>
+    </div>
+    ${sidePanel(g, away, "right")}`;
+
+  if (before) {
+    if (g.user_score !== before.user_score) bump("user");
+    if (g.opp_score !== before.opp_score) bump("opp");
+  }
+}
+
+function bump(who) {
+  document.querySelector(`[data-score="${who}"]`)?.classList.add("bump");
+}
+
+// At the buzzer the band shows only FINAL and the winner, on both sides of the ring.
+function finalBand(g) {
+  const tone = { WIN: "good", LOSS: "bad" }[g.result] || "";
+  if (g.result === "PUSH") return { tag: "FINAL", tone, text: "TIE GAME" };
+  const winner = g.result === "WIN" ? g.user : g.opponent;
+  return { tag: "FINAL", tone, text: `${winner.name} WIN` };
+}
+
+// The line that rides on the other side of the ring from the latest play.
+function branding(g) {
+  return { tag: "CLUTCH TIME", text: `${awayTeam(g).name} at ${homeTeam(g).name}` };
+}
+
+// A short label in front of each play-by-play line on the band.
+function bandTag(before, after) {
+  if (after.is_over) return "FINAL";
+  if (after.period > before.period) return periodShort(after.period);
+  const userPts = after.user_score - before.user_score;
+  const oppPts = after.opp_score - before.opp_score;
+  if (userPts > 0) return `+${userPts} ${after.user.abbreviation}`;
+  if (oppPts > 0) return `+${oppPts} ${after.opponent.abbreviation}`;
+  return clock(after.seconds_left);
+}
+
+// The ring band under the board. It's one long loop of text, longer than the
+// visible front: the extra length is the back of the board, out of sight. Each
+// of the three band pieces (left end, front, right end) shows its own slice of
+// the loop, so text comes around the right end, crosses the front, turns away
+// around the left end and disappears behind, then comes round again.
+const Band = (() => {
+  const SPEED = 75;          // px per second
+  const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let pieces = [];           // { strip, start, width } for left, front, right
+  let visible = 0;           // total visible length across the three pieces
+  let loop = 0;              // the whole ring: front + sides + the hidden back
+  let offset = 0;            // how far the ring has turned
+  let items = [];            // { html, at } positions along the ring
+  let current = null;        // the latest { tag, tone, text } and the branding line
+  let lastT = null;
+
+  function measure() {
+    const rig = document.querySelector(".rig");
+    rig.style.setProperty("--cube-h", `${$("scoreboard").offsetHeight}px`);
+    let start = 0;
+    pieces = [...document.querySelectorAll("#band .band-led")].map((led) => {
+      const piece = { strip: led.querySelector(".band-strip"), start, width: led.clientWidth };
+      start += piece.width;
+      return piece;
+    });
+    visible = start;
+    loop = Math.max(visible * 2, 1200);
+  }
+
+  function itemHtml({ tag, tone, text }) {
+    return `${tag ? `<span class="tag ${tone || ""}">${esc(tag)}</span>` : ""}<span>${esc(text.toUpperCase())}</span>`;
+  }
+
+  // Each item is drawn twice, one loop apart, so it wraps around seamlessly.
+  function build() {
+    const html = items.map(({ html, at }) =>
+      `<span class="band-item" style="left:${at}px">${html}</span>` +
+      `<span class="band-item" style="left:${at + loop}px">${html}</span>`).join("");
+    for (const p of pieces) p.strip.innerHTML = html;
+  }
+
+  function place() {
+    for (const p of pieces) p.strip.style.transform = `translateX(${-(p.start + offset)}px)`;
+  }
+
+  function tick(t) {
+    requestAnimationFrame(tick);
+    if (lastT !== null && pieces.length) {
+      offset = (offset + (SPEED * Math.min(t - lastT, 100)) / 1000) % loop;
+      place();
+    }
+    lastT = t;
+  }
+
+  function layout() {
+    if (!current) return;
+    measure();
+    // The newest line starts just around the right end, about to come into view.
+    const enter = (offset + visible) % loop;
+    items = [
+      { html: itemHtml(current.message), at: enter },
+      { html: itemHtml(current.branding), at: (enter + loop / 2) % loop },
+    ];
+    build();
+    if (reduceMotion) {
+      // No scrolling: park the newest line in the middle of the front.
+      const width = pieces[1].strip.querySelector(".band-item")?.offsetWidth || 0;
+      offset = (enter - pieces[1].start - (pieces[1].width - width) / 2 + loop) % loop;
+    }
+    place();
+  }
+
+  addEventListener("resize", layout);
+  if (!reduceMotion) requestAnimationFrame(tick);
+
+  return {
+    show(message, branding) {
+      current = { message, branding };
+      $("band-sr").textContent = `${message.tag ? `${message.tag}: ` : ""}${message.text}`;
+      layout();
+    },
+  };
+})();
+
+// A button. `key` is the keyboard shortcut shown in its corner.
+function choice({ key, title, sub = "", big = "", extra = "", special = false, data }) {
+  const attrs = Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ");
+  return `
+    <button class="choice ${special ? "special" : ""}" data-key="${key}" ${attrs}>
+      <span class="key">${key}</span>
+      <span class="choice-title">${title}</span>
+      ${big ? `<span class="choice-big">${big}</span>` : ""}
+      ${sub ? `<span class="choice-sub">${sub}</span>` : ""}
+      ${extra}
+    </button>`;
+}
+
+function renderControls() {
+  const g = game;
+  const el = $("controls");
+
+  if (g.is_over) {
+    const margin = Math.abs(g.user_score - g.opp_score);
+    const ot = g.period > 4 ? ` in ${g.period === 5 ? "overtime" : periodShort(g.period)}` : "";
+    const text = { WIN: `You won by ${margin}${ot}.`, LOSS: `You lost by ${margin}${ot}.`, PUSH: "Tied at the buzzer." }[g.result];
+    el.innerHTML = `
+      <div class="final">
+        <p class="final-result ${g.result}">${g.result === "PUSH" ? "TIE" : g.result}</p>
+        <p>${text} Final: ${esc(g.user.abbreviation)} ${g.user_score} – ${g.opp_score} ${esc(g.opponent.abbreviation)}</p>
+        <div class="row">
+          <button class="px-btn primary" data-new="random">NEW GAME</button>
+          ${g.seed !== null ? `<button class="px-btn" data-replay="${g.seed}">REPLAY</button>` : ""}
+          <button class="px-btn" data-new="daily">DAILY</button>
+        </div>
+        <button class="px-btn small summary-open" data-summary data-key="p">VIEW PLAY-BY-PLAY<span class="key-hint"> (P)</span></button>
+      </div>`;
+    return;
+  }
+
+  if (ui.mode === "shots") return renderShots(el);
+  if (ui.mode === "holdPlay") return renderPlays(el, { hold: true });
+  if (g.user_has_ball) return renderPlays(el, { hold: false });
+  return renderDefense(el);
+}
+
+function renderPlays(el, { hold }) {
+  const g = game;
+  let key = 1;
+  const plays = g.plays.map((p) => choice({
+    key: key++,
+    title: p.name,
+    sub: `${p.seconds[0]}–${p.seconds[1]}s · ${pct(p.turnover_risk)} turnover risk`,
+    data: { play: p.id, hold: hold ? "1" : "" },
+  })).join("");
+
+  let specials = "";
+  if (!hold) {
+    const t = g.tuning;
+    if (g.actions.includes("catch_and_shoot")) {
+      specials += choice({
+        key: key++, special: true, title: "🎯 Catch & shoot",
+        sub: `${t.catch_and_shoot_seconds[0]}–${t.catch_and_shoot_seconds[1]}s · ${pct(t.catch_and_shoot_turnover_risk)} turnover risk · wide-open look`,
+        data: { play: "catch_and_shoot" },
+      });
+    }
+    if (g.actions.includes("timeout")) {
+      specials += choice({
+        key: key++, special: true, title: "⏸ Timeout",
+        sub: "Sets up an inbounds play with a catch-and-shoot option",
+        data: { act: "timeout" },
+      });
+    }
+    if (g.actions.includes("run_out_clock")) {
+      specials += choice({
+        key: key++, special: true, title: "⌛ Run out the clock",
+        sub: `Dribble out the last ${g.seconds_left}s, no shot. They may foul you`,
+        data: { act: "run_out" },
+      });
+    }
+    if (g.actions.includes("hold_for_last_shot")) {
+      specials += choice({
+        key: key++, special: true, title: "⏳ Hold for last shot",
+        sub: "Run the clock out, shoot at the buzzer",
+        data: { mode: "holdPlay" },
+      });
+    }
+  }
+
+  const heading = hold ? "LAST SHOT. PICK THE PLAY"
+    : g.inbounds_play_pending ? "INBOUNDS PLAY. CALL IT"
+    : "YOUR BALL. CALL A PLAY";
+
+  el.innerHTML = `
+    <div class="panel-head"><h2>${heading}</h2><span class="hint">keys 1–${key - 1}</span></div>
+    ${hold ? '<div class="reveal inbounds">⏳ The clock will run out on this possession.</div>' : ""}
+    ${g.cpu_may_foul ? `<div class="reveal strength">✋ ${esc(g.opponent.abbreviation)} is behind and may foul you to stop the clock. You'd shoot 2 free throws.</div>` : ""}
+    <div class="grid">${plays}</div>
+    ${specials ? `<div class="section-label">SITUATIONAL</div><div class="grid">${specials}</div>` : ""}
+    ${hold ? '<button class="back" data-back>◀ Back</button>' : ""}`;
+}
+
+function renderShots(el) {
+  const { info, hold, play } = ui;
+  const isCatch = play === "catch_and_shoot";
+  const playName = isCatch ? "Catch & shoot" : game.plays.find((p) => p.id === play).name;
+  const weaknessBoost = info.shots[0].boosts.find((b) => b.id === "weakness");
+  const reveal = isCatch
+    ? '<div class="reveal inbounds">🎯 Wide-open look off the inbound.</div>'
+    : `<div class="reveal ${info.matchup}">${REVEALS[info.matchup]}${
+        weaknessBoost ? ` Attacking it is worth +${pct(weaknessBoost.amount)} on your shot.` : ""}</div>`;
+
+  const shots = info.shots.map((s) => choice({
+    key: s.value,
+    title: s.name,
+    big: pct(s.pct),
+    sub: s.boosts.length ? `chance to make (${pct(s.base_pct)} before boosts)` : "chance to make",
+    extra: s.boosts.length
+      ? `<span class="boosts">${s.boosts.map((b) =>
+          `<span class="boost ${b.id}">${BOOSTS[b.id]} +${pct(b.amount)}</span>`).join("")}</span>`
+      : "",
+    data: { shot: s.value },
+  })).join("");
+
+  el.innerHTML = `
+    <div class="panel-head"><h2>${esc(playName.toUpperCase())}${hold ? " (LAST SHOT)" : ""}. WHICH SHOT?</h2><span class="hint">keys 2 / 3</span></div>
+    ${reveal}
+    <div class="grid shots">${shots}</div>
+    <button class="back" data-back>◀ Pick a different play</button>`;
+}
+
+function renderDefense(el) {
+  const g = game;
+  let key = 1;
+  const defenses = DEFENSES.map((d) => choice({
+    key: key++, title: d.name, sub: d.desc, data: { defense: d.id },
+  })).join("");
+
+  let specials = "";
+  if (g.actions.includes("go_for_steal")) {
+    specials += choice({
+      key: key++, special: true, title: "🎲 Go for steal",
+      sub: `${pct(g.tuning.steal_success_rate)} chance to get the ball back; miss and they get an easy layup`,
+      data: { act: "steal" },
+    });
+  }
+  if (g.actions.includes("foul")) {
+    specials += choice({
+      key: key++, special: true, title: "✋ Foul",
+      sub: "They shoot 2 free throws, then you get the ball",
+      data: { act: "foul" },
+    });
+  }
+
+  el.innerHTML = `
+    <div class="panel-head"><h2>${esc(g.opponent.abbreviation)} BALL. PICK A DEFENSE</h2><span class="hint">keys 1–${key - 1}</span></div>
+    <div class="grid">${defenses}</div>
+    ${specials ? `<div class="section-label">SITUATIONAL</div><div class="grid">${specials}</div>` : ""}`;
+}
+
+// The end-of-game summary: every line in order, with a heading for each period.
+function openSummary() {
+  const g = game;
+  $("summary-final").innerHTML = `
+    <span class="final-result ${g.result}">${g.result === "PUSH" ? "TIE" : g.result}</span>
+    <span>${chip(g.user)} ${g.user_score} – ${g.opp_score} ${chip(g.opponent)}</span>
+    <span class="summary-period">${g.period > 4 ? `FINAL/${periodShort(g.period)}` : "FINAL"}</span>`;
+  $("feed").innerHTML = entries.map((e) => e.kind === "period"
+    ? `<li class="feed-period">
+         <span class="period-title">${esc(e.title)}</span>
+         <span class="when">${e.when}</span>
+         ${e.text ? `<span class="period-note">${esc(e.text)}</span>` : ""}
+         <span class="score-at">${e.score}</span>
+       </li>`
+    : `<li class="${e.tone}">
+         <span class="when">${e.when}</span>
+         <span>${esc(e.text)}</span>
+         <span class="score-at">${e.score}</span>
+       </li>`).join("");
+  const dialog = $("summary");
+  dialog.showModal();
+  $("feed").scrollTop = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+
+function handle(button) {
+  const d = button.dataset;
+  if (d.summary !== undefined) return openSummary();
+  if (d.close !== undefined) return $("summary").close();
+  if (d.new) return newGame(d.new);
+  if (d.replay) return newGame("random", Number(d.replay));
+  if (d.back !== undefined) { ui = { mode: "main" }; return renderControls(); }
+  if (d.mode === "holdPlay") { ui = { mode: "holdPlay" }; return renderControls(); }
+  if (d.act) return act({ type: d.act });
+  if (d.defense) return act({ type: "defense", defense: d.defense });
+  if (d.play) return pickPlay(d.play, d.hold === "1");
+  if (d.shot) {
+    const shot = Number(d.shot);
+    if (ui.play === "catch_and_shoot") return act({ type: "catch_and_shoot", shot });
+    return act({ type: ui.hold ? "hold" : "offense", play: ui.play, shot });
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (button && !busy) handle(button);
+});
+
+// A click on the dim backdrop (outside the box) closes the summary.
+$("summary").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) e.currentTarget.close();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || busy || $("summary").open) return;
+  if (e.key === "Escape" && ui.mode !== "main") {
+    ui = { mode: "main" };
+    return renderControls();
+  }
+  const button = $("controls").querySelector(`[data-key="${CSS.escape(e.key)}"]`);
+  if (button) {
+    e.preventDefault();
+    handle(button);
+  }
+});
+
+function setDisabled(disabled) {
+  document.querySelectorAll("button").forEach((b) => { b.disabled = disabled; });
+}
+
+let toastTimer;
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+newGame("random");

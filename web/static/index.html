@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clutch Time</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <canvas id="arena" aria-hidden="true"></canvas>
+
+  <header class="topbar">
+    <h1 class="logo">CLUTCH<span>TIME</span></h1>
+    <nav class="topbar-actions">
+      <button class="px-btn small" data-new="random">NEW GAME</button>
+      <button class="px-btn small" data-new="daily">DAILY</button>
+    </nav>
+  </header>
+
+  <!-- Center-hung scoreboard: the cube (side panels + main screen) and the ring band (play-by-play) -->
+  <div class="rig">
+    <span class="cable left" aria-hidden="true"></span>
+    <span class="cable right" aria-hidden="true"></span>
+    <div class="cap top" aria-hidden="true"></div>
+    <section class="cube" id="scoreboard" aria-label="Scoreboard"></section>
+    <div class="band" id="band" aria-hidden="true">
+      <div class="band-seg left"><div class="band-led"><div class="band-strip"></div></div></div>
+      <div class="band-seg center"><div class="band-led"><div class="band-strip"></div></div></div>
+      <div class="band-seg right"><div class="band-led"><div class="band-strip"></div></div></div>
+    </div>
+    <p class="sr-only" id="band-sr" aria-live="polite"></p>
+  </div>
+
+  <main class="layout">
+    <section class="px-box panel" id="controls"></section>
+  </main>
+
+  <!-- End-of-game summary, opened from the final panel -->
+  <dialog class="summary" id="summary" aria-labelledby="summary-title">
+    <div class="px-box summary-box">
+      <header class="summary-head">
+        <h2 id="summary-title">PLAY-BY-PLAY</h2>
+        <button class="px-btn small" data-close>CLOSE</button>
+      </header>
+      <p class="summary-final" id="summary-final"></p>
+      <ol class="feed" id="feed"></ol>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+
+  <script src="/static/arena.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

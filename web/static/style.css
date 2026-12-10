@@ -1,0 +1,744 @@
+/* Clutch Time: retro pixel arena. Pixel fonts are SIL OFL, bundled in fonts/. */
+
+@font-face {
+  font-family: "Press Start 2P";
+  src: url("fonts/PressStart2P-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "VT323";
+  src: url("fonts/VT323-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --pixel: "Press Start 2P", ui-monospace, monospace;
+  --term: "VT323", ui-monospace, monospace;
+
+  --ink: #07090d;            /* outlines */
+  --box: #1b2130;
+  --box-raised: #2a3349;
+  --box-hover: #36415d;
+  --text: #f2efe6;
+  --muted: #9aa3b8;
+  --amber: #ffb000;
+  --red-led: #ff3b30;
+  --good: #4ade80;
+  --bad: #ff5d5d;
+  --blue: #7cc4ff;
+
+  /* set from the game's teams by app.js */
+  --home: #555b66;
+  --home-2: #9aa3b2;
+  --away: #3a3f48;
+  --away-2: #c9ced6;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; min-height: 100%; overflow-x: clip; overscroll-behavior: none; }
+
+body {
+  background: #07090d;
+  color: var(--text);
+  font-family: var(--term);
+  font-size: 22px;
+  line-height: 1.15;
+  -webkit-font-smoothing: none;
+}
+
+#arena {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+button:disabled { cursor: wait; filter: grayscale(0.6) brightness(0.8); }
+button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
+
+/* A box with notched pixel corners: four hard shadows instead of a border. */
+.px-box {
+  background: var(--box);
+  box-shadow:
+    0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink),
+    -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink),
+    inset 0 4px 0 0 rgba(255, 255, 255, 0.07),
+    inset 0 -4px 0 0 rgba(0, 0, 0, 0.3);
+  margin: 4px;
+}
+
+/* ---------- Top bar ---------- */
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 14px 18px 0;
+  position: relative;
+  z-index: 2;
+}
+.logo {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 16px;
+  letter-spacing: 2px;
+  color: var(--text);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+.logo span { color: var(--amber); margin-left: 8px; }
+.topbar-actions { display: flex; gap: 12px; }
+
+.px-btn {
+  font-family: var(--pixel);
+  font-size: 10px;
+  padding: 10px 14px;
+  background: var(--box-raised);
+  color: var(--text);
+  box-shadow:
+    0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink),
+    -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink),
+    inset 0 -4px 0 0 rgba(0, 0, 0, 0.35);
+  margin: 4px;
+}
+.px-btn:hover:not(:disabled) { background: var(--box-hover); }
+.px-btn:active:not(:disabled) { transform: translateY(2px); }
+.px-btn.primary { background: var(--amber); color: var(--ink); }
+.px-btn.primary:hover:not(:disabled) { background: #ffc640; }
+
+/* ---------- Center-hung scoreboard ---------- */
+
+.rig {
+  --side-w: 64px;     /* width of each angled side panel's column */
+  --panel-w: 118px;   /* the panel's own width, before it's turned away */
+  --persp: 320px;     /* how strongly the panels (and band ends) taper */
+  --cube-h: 180px;    /* set by app.js; the band ends share the panels' vanishing point */
+  position: relative;
+  max-width: 860px;
+  margin: 26px auto 0;
+  padding: 0 18px;
+}
+.cable {
+  position: absolute;
+  top: -130px;
+  width: 4px;
+  height: 134px;
+  background: repeating-linear-gradient(#3a4252 0 4px, #1f2530 4px 8px);
+}
+.cable.left { left: 24%; }
+.cable.right { right: 24%; }
+
+/* The cube: side panels angle away in real 3D, so the board has depth. */
+.cube {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr) var(--side-w);
+  align-items: stretch;
+}
+
+.face { position: relative; }
+
+.side {
+  width: var(--panel-w);
+  padding: 10px 8px;
+  background: #1a1e26;
+  transform-style: preserve-3d;
+}
+/* Hinge on the edge that touches the main screen and swing the outer edge away.
+   Each panel carries its own perspective, so both sides taper the same way. */
+.side.left  { justify-self: end; transform-origin: right center; transform: perspective(var(--persp)) rotateY(-45deg); }
+.side.right { justify-self: start; transform-origin: left center; transform: perspective(var(--persp)) rotateY(45deg); }
+.side::after {        /* faces turned away from the lights are darker */
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.side.left::after  { background: linear-gradient(to left, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45)); }
+.side.right::after { background: linear-gradient(to right, rgba(0, 0, 0, 0.05), rgba(0, 0, 0, 0.45)); }
+
+/* A tapered cap on top gives the cluster a dome-like silhouette. */
+.cap { position: relative; z-index: 1; margin: 0 auto; }
+.cap.top {
+  width: 86%;
+  height: 18px;
+  background: linear-gradient(#11141a, #2a303c);
+  clip-path: polygon(7% 0, 93% 0, 100% 100%, 0 100%);
+}
+.side-screen {
+  height: 100%;
+  background: #050608;
+  box-shadow: inset 0 0 0 3px #0c0e12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.side-strip { width: 100%; height: 10px; background: var(--strip); box-shadow: inset 0 -3px 0 0 var(--strip-2); }
+.side-label { font-family: var(--pixel); font-size: 10px; color: var(--muted); }
+.side-dots { display: flex; flex-direction: column; gap: 8px; }
+.lamp {
+  margin-top: auto;
+  width: 20px;
+  height: 20px;
+  background: #2a1212;
+  box-shadow: 0 0 0 3px #16191f;
+}
+.lamp.on { background: var(--red-led); box-shadow: 0 0 0 3px #16191f, 0 0 10px rgba(255, 59, 48, 0.9); }
+
+.front {
+  background: #20242d;
+  padding: 10px;
+  box-shadow:
+    0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink),
+    -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink),
+    inset 0 4px 0 0 #3b4252, inset 0 -4px 0 0 #12151b;
+}
+
+/* LED dot-matrix over any screen */
+.led-screen { position: relative; overflow: hidden; }
+.led-screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.42) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.42) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+
+.main-screen { background: #050608; box-shadow: inset 0 0 0 4px #0c0e12; }
+
+/* The "video" area: a pixel court on screen, with the big moment over it. */
+.video {
+  position: relative;
+  height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background:
+    linear-gradient(to bottom, #0b0f17 0 30%, transparent 30%),
+    repeating-linear-gradient(to bottom, #b77a40 0 6px, #c4864a 6px 12px);
+}
+.video::before {     /* court paint on the video floor */
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: 30%;
+  height: 4px;
+  background: var(--home);
+}
+.video.flash { animation: video-flash 0.6s steps(3); }
+@keyframes video-flash { 0%, 66% { filter: brightness(1.8) saturate(1.3); } }
+
+.message {
+  position: relative;
+  z-index: 1;
+  font-family: var(--pixel);
+  font-size: clamp(14px, 3vw, 22px);
+  letter-spacing: 2px;
+  color: #fff;
+  text-align: center;
+  padding: 6px 12px 5px;
+  background: rgba(5, 6, 8, 0.82);
+  text-shadow: 3px 3px 0 var(--ink);
+}
+.message.good { color: var(--good); }
+.message.bad { color: var(--bad); }
+.message.neutral { color: var(--blue); }
+.message.pop { animation: pop 0.45s steps(3); }
+.video-sub {
+  position: relative;
+  z-index: 1;
+  font-family: var(--pixel);
+  font-size: 8px;
+  color: var(--text);
+  background: rgba(5, 6, 8, 0.82);
+  padding: 3px 6px 2px;
+}
+
+/* The score bar along the bottom of the main screen. */
+.bug {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  background: #0d1017;
+  border-top: 4px solid #1b2030;
+}
+.bug-team {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+}
+.bug-team.right { justify-content: flex-end; }
+.team-chip {
+  font-family: var(--pixel);
+  font-size: 12px;
+  padding: 6px 8px 5px;
+  background: var(--chip-bg);
+  color: var(--chip-fg);
+  box-shadow: 0 0 0 3px var(--chip-edge);
+}
+.you { font-family: var(--pixel); font-size: 8px; color: var(--amber); }
+.led {
+  font-family: var(--pixel);
+  font-variant-numeric: tabular-nums;
+  color: var(--amber);
+  text-shadow: 0 0 8px rgba(255, 176, 0, 0.75), 0 0 2px #fff3c4;
+}
+.score { font-size: clamp(22px, 5vw, 38px); line-height: 1; }
+.score.bump { animation: bump 0.5s steps(4); }
+@keyframes bump { 0% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }
+.poss {
+  font-family: var(--pixel);
+  font-size: clamp(20px, 3.6vw, 34px);
+  line-height: 1;
+  color: var(--red-led);
+  text-shadow: 0 0 6px rgba(255, 59, 48, 0.8);
+}
+.bug-mid {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: #000;
+}
+.period { font-family: var(--pixel); font-size: 9px; color: var(--muted); }
+.clock {
+  font-family: var(--pixel);
+  font-size: clamp(18px, 4vw, 28px);
+  color: var(--red-led);
+  text-shadow: 0 0 10px rgba(255, 59, 48, 0.8);
+}
+.clock.low { animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0.45; } }
+
+/* The ring band under the cube, in three pieces that follow the cube's shape:
+   angled ends under the side panels and a flat front. Text scrolls around it
+   as if the ring wraps all the way around the back of the board. */
+.band {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: var(--side-w) 1fr var(--side-w);
+  height: 50px;
+}
+.band-seg {
+  position: relative;
+  padding: 5px 0;
+  background: #2a303c;               /* grey frame, same metal as the board */
+  box-shadow: inset 0 3px 0 0 #3b4252, inset 0 -3px 0 0 #161a21;
+}
+.band-seg.center { padding: 5px 0; }
+/* The ends share the side panels' angle and vanishing point (the middle of the
+   cube above), so their slant carries on from the panels'. */
+.band-seg.left {
+  width: var(--panel-w);
+  justify-self: end;
+  padding-left: 5px;
+  transform-origin: right calc(-0.5 * var(--cube-h));
+  transform: perspective(var(--persp)) rotateY(-45deg);
+}
+.band-seg.right {
+  width: var(--panel-w);
+  justify-self: start;
+  padding-right: 5px;
+  transform-origin: left calc(-0.5 * var(--cube-h));
+  transform: perspective(var(--persp)) rotateY(45deg);
+}
+.band-led {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--home);
+  box-shadow: inset 0 3px 0 0 rgba(255, 255, 255, 0.14), inset 0 -4px 0 0 rgba(0, 0, 0, 0.3);
+}
+.band-led::after {     /* LED grid, plus shading on the ends turned away from you */
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+.band-seg.left .band-led::after {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to left, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5));
+  background-size: 3px 3px, 3px 3px, 100% 100%;
+}
+.band-seg.right .band-led::after {
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5));
+  background-size: 3px 3px, 3px 3px, 100% 100%;
+}
+/* Home bucket: the band blinks green, like the arena's other accent lights. */
+.band.celebrate .band-led { animation: band-green 0.27s steps(1) 11 both; }
+.band.celebrate .band-item { color: #04170b; text-shadow: none; }
+.band.celebrate .band-item .tag { background: #04170b; color: #2bff7a; }
+@keyframes band-green {
+  0% { background: #2bff7a; }
+  50% { background: #13b257; }
+}
+.band.celebrate .band-led { background: #2bff7a; }
+.band-strip { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; }
+.band-item {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: var(--pixel);
+  font-size: 13px;
+  color: var(--band-fg, #fff);
+  white-space: nowrap;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
+}
+.band-item .tag {
+  font-size: 0.8em;
+  padding: 4px 6px 3px;
+  background: rgba(0, 0, 0, 0.4);
+  color: #fff;
+}
+.band-item .tag.good { color: var(--good); }
+.band-item .tag.bad { color: var(--bad); }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.to { width: 14px; height: 14px; background: #2a2f3a; display: block; }
+.to.on { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+
+/* ---------- Main column ---------- */
+
+.layout {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 26px 18px 48px;
+}
+
+.panel { padding: 18px; }
+
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.panel-head h2 {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--amber);
+}
+.hint { color: var(--muted); font-size: 18px; white-space: nowrap; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  padding: 4px;
+}
+
+.choice {
+  position: relative;
+  text-align: left;
+  background: var(--box-raised);
+  padding: 14px 14px 12px;
+  box-shadow:
+    0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink),
+    -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink),
+    inset 0 4px 0 0 rgba(255, 255, 255, 0.1),
+    inset 0 -6px 0 0 rgba(0, 0, 0, 0.35);
+}
+.choice:hover:not(:disabled) { background: var(--box-hover); transform: translateY(-2px); }
+.choice:active:not(:disabled) { transform: translateY(2px); }
+.choice-title {
+  display: block;
+  font-family: var(--pixel);
+  font-size: 11px;
+  line-height: 1.5;
+  padding-right: 26px;
+}
+.choice-sub { display: block; color: var(--muted); font-size: 19px; margin-top: 6px; }
+.choice-big {
+  display: block;
+  font-family: var(--pixel);
+  font-size: 28px;
+  margin-top: 10px;
+  color: var(--amber);
+  text-shadow: 0 0 6px rgba(255, 176, 0, 0.5);
+}
+.key {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-family: var(--pixel);
+  font-size: 8px;
+  padding: 3px 4px 2px;
+  color: var(--muted);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.choice.special { background: #3a2a12; }
+.choice.special:hover:not(:disabled) { background: #4a3516; }
+
+.section-label {
+  font-family: var(--pixel);
+  font-size: 9px;
+  color: var(--muted);
+  margin: 20px 4px 10px;
+}
+
+.boosts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.boost {
+  font-family: var(--pixel);
+  font-size: 7px;
+  line-height: 1.4;
+  padding: 4px 5px 3px;
+  background: rgba(74, 222, 128, 0.16);
+  color: var(--good);
+}
+.boost.weakness { background: rgba(255, 176, 0, 0.16); color: var(--amber); }
+.boost.clutch_three { background: rgba(124, 196, 255, 0.16); color: var(--blue); }
+
+.reveal {
+  padding: 10px 12px;
+  margin: 0 4px 16px;
+  font-size: 22px;
+  animation: pop 0.4s steps(3);
+}
+.reveal.weakness { background: rgba(74, 222, 128, 0.14); color: var(--good); }
+.reveal.even { background: rgba(154, 163, 184, 0.14); color: var(--text); }
+.reveal.strength { background: rgba(255, 93, 93, 0.14); color: var(--bad); }
+.reveal.inbounds { background: rgba(255, 176, 0, 0.14); color: var(--amber); }
+@keyframes pop { from { transform: scale(0.94); opacity: 0; } }
+
+.back {
+  margin-top: 14px;
+  background: none;
+  color: var(--muted);
+  font-size: 20px;
+  padding: 4px;
+}
+.back:hover { color: var(--text); }
+
+/* ---------- End of game ---------- */
+
+.final { text-align: center; padding: 8px 0; }
+.final-result {
+  font-family: var(--pixel);
+  font-size: clamp(28px, 8vw, 48px);
+  margin: 6px 0 12px;
+  text-shadow: 4px 4px 0 var(--ink);
+}
+.final-result.WIN { color: var(--good); }
+.final-result.LOSS { color: var(--bad); }
+.final-result.PUSH { color: var(--amber); }
+.final p { color: var(--muted); margin: 0 0 18px; }
+.final .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+
+/* ---------- Play-by-play summary (end of game) ---------- */
+
+.final .summary-open { margin-top: 18px; }
+
+.summary {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: min(640px, calc(100vw - 32px));
+  max-height: 75vh;
+  max-height: 75dvh;      /* the visible height on phones, with the address bar */
+  overflow: visible;
+}
+.summary::backdrop { background: rgba(4, 6, 10, 0.78); }
+.summary[open] { animation: summary-in 180ms steps(4) both; }
+@keyframes summary-in { from { transform: translateY(24px); opacity: 0; } }
+.summary-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 75vh;
+  max-height: 75dvh;
+  padding: 16px 18px 18px;
+}
+.summary-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.summary-head h2 { font-family: var(--pixel); font-size: 12px; margin: 0; color: var(--amber); }
+.summary-final {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin: 14px 0 4px;
+  font-family: var(--pixel);
+  font-size: 12px;
+}
+.summary-final .final-result { font-size: 16px; margin: 0; text-shadow: 2px 2px 0 var(--ink); }
+.summary-final .summary-period { margin-left: auto; color: var(--muted); font-size: 10px; }
+
+.feed {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0 6px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;          /* scrolling the list doesn't move the page */
+  -webkit-overflow-scrolling: touch;
+  min-height: 0;
+  /* fade the last rows so it's clear the list keeps going */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  padding-bottom: 24px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--amber) rgba(255, 255, 255, 0.06);
+}
+.feed::-webkit-scrollbar { width: 6px; }
+.feed::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.06); }
+.feed::-webkit-scrollbar-thumb { background: var(--amber); }
+.feed li {
+  display: flex;
+  gap: 12px;
+  padding: 5px 8px;
+  border-left: 4px solid #2a3349;
+}
+.feed li:nth-child(odd) { background: rgba(255, 255, 255, 0.03); }
+.feed li.good { border-left-color: var(--good); }
+.feed li.bad { border-left-color: var(--bad); }
+.feed .when, .feed .score-at { color: var(--muted); white-space: nowrap; }
+.feed .score-at { margin-left: auto; }
+.feed li.feed-period {
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 10px 0 4px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border-left-color: var(--amber);
+}
+.feed li.feed-period:first-child { margin-top: 0; }
+.feed .period-title { font-family: var(--pixel); font-size: 10px; color: var(--amber); }
+.feed .period-note { flex-basis: 100%; order: 3; color: var(--muted); }
+
+/* ---------- Toast ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  background: #3a1414;
+  color: #ffd0d0;
+  padding: 12px 16px;
+  box-shadow: 0 -4px 0 0 var(--ink), 0 4px 0 0 var(--ink), -4px 0 0 0 var(--ink), 4px 0 0 0 var(--ink);
+  max-width: 90vw;
+}
+
+/* ---------- Phones ---------- */
+
+@media (max-width: 600px) {
+  body { font-size: 18px; }
+
+  /* top bar: logo and buttons on one row */
+  .topbar { padding: 10px 10px 0; gap: 8px; }
+  .logo { font-size: 11px; letter-spacing: 1px; }
+  .logo span { margin-left: 5px; }
+  .topbar-actions { gap: 6px; }
+  .topbar .px-btn { font-size: 8px; padding: 7px 8px; }
+
+  /* a shorter, narrower jumbotron */
+  .rig { margin-top: 14px; padding: 0 8px; }
+  .rig { --side-w: 24px; --panel-w: 46px; --persp: 140px; }
+  .cap.top { height: 12px; }
+  .side { padding: 5px 3px; }
+  .side-screen { gap: 6px; padding-bottom: 8px; }
+  .side-strip { height: 6px; }
+  .side-label { display: none; }
+  .side-dots { gap: 5px; }
+  .to { width: 7px; height: 7px; }
+  .lamp { width: 9px; height: 9px; }
+  .front { padding: 5px; }
+  .video { height: 62px; gap: 4px; }
+  .message { font-size: 13px; letter-spacing: 1px; padding: 4px 8px 3px; }
+  .video-sub { font-size: 6px; }
+  .band { height: 32px; }
+  .band-seg { padding: 4px 0; }
+  .band-item { font-size: 9px; gap: 8px; }
+  .team-chip { font-size: 8px; padding: 3px 4px 2px; box-shadow: 0 0 0 2px var(--chip-edge); }
+  .bug { border-top-width: 3px; }
+  .bug-team { gap: 4px; padding: 5px 4px; min-width: 0; }
+  .bug-mid { padding: 4px 6px; gap: 0; }
+  .bug .period { display: none; }
+  .bug .score { font-size: 17px; }
+  .bug .clock { font-size: 14px; }
+  .bug .poss { font-size: 14px; }
+  .bug .you { font-size: 0; }
+  .bug .you::before { content: "★"; font-size: 9px; }
+  .cable { display: none; }
+
+  /* compact controls: two columns of small buttons */
+  .layout { padding: 14px 6px 28px; }
+  .panel { padding: 12px 10px; }
+  .panel-head { margin-bottom: 10px; }
+  .panel-head h2 { font-size: 9px; }
+  /* plays and defenses stack one per row; the two shot cards stay side by side */
+  .grid { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .grid.shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .choice { padding: 8px 10px 7px; }
+  .choice-title { font-size: 8px; padding-right: 0; }
+  .choice-sub { font-size: 15px; line-height: 1.05; margin-top: 4px; }
+  .choice-big { font-size: 20px; margin-top: 6px; }
+  .boosts { gap: 4px; margin-top: 6px; }
+  .boost { font-size: 6px; padding: 3px 4px 2px; }
+  .section-label { font-size: 7px; margin: 12px 4px 8px; }
+  .reveal { font-size: 17px; padding: 7px 9px; margin-bottom: 10px; }
+  .back { font-size: 17px; margin-top: 8px; }
+  .final-result { font-size: 26px; margin: 2px 0 8px; }
+  .final p { margin-bottom: 12px; }
+  .final .row { gap: 8px; }
+  .final .px-btn { font-size: 8px; padding: 9px 10px; }
+
+  /* play-by-play pop-up: smaller and tighter */
+  .summary { width: calc(100vw - 24px); max-height: 70dvh; }
+  .summary-box { max-height: 70vh; max-height: 70dvh; padding: 10px 10px 12px; }
+  .summary-head h2 { font-size: 9px; }
+  .summary-head .px-btn { font-size: 7px; padding: 6px 8px; }
+  .summary-final { gap: 8px; margin: 8px 0 2px; font-size: 9px; }
+  .summary-final .final-result { font-size: 12px; }
+  .summary-final .team-chip { font-size: 7px; }
+  .summary-final .summary-period { font-size: 7px; }
+  .feed { margin-top: 8px; font-size: 15px; line-height: 1.05; }
+  .feed li { gap: 6px; padding: 4px 6px; border-left-width: 3px; }
+  .feed li.feed-period { margin: 6px 0 3px; padding: 5px 6px; }
+  .feed .period-title { font-size: 7px; }
+}
+
+/* Touch screens have no keyboard: hide the key hints. */
+@media (hover: none) and (pointer: coarse) {
+  .key, .hint, .key-hint { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
