@@ -288,8 +288,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   color: var(--chip-fg);
   box-shadow: 0 0 0 3px var(--chip-edge);
 }
-.you { font-family: var(--pixel); font-size: 8px; color: var(--amber); white-space: nowrap; }
-@media (max-width: 860px) { .you-word { display: none; } .you { font-size: 10px; } }
+.you { font-family: var(--pixel); font-size: clamp(10px, 1.4vw, 13px); color: var(--amber); line-height: 1; }
 @media (min-width: 601px) and (max-width: 760px) {
   .team-chip { font-size: 10px; padding: 5px 6px 4px; }
   .bug-team { gap: 6px; padding: 8px 8px; }

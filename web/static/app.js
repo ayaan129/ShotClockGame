@@ -273,7 +273,7 @@ function sidePanel(g, team, which) {
 // One team's end of the score bar. Home sits on the left, like a real arena board.
 function bugTeam(g, team, score, { isUser, isHome }) {
   const scoreEl = `<span class="led score" data-score="${isUser ? "user" : "opp"}">${score}</span>`;
-  const you = isUser ? '<span class="you">★<span class="you-word">YOU</span></span>' : "";
+  const you = isUser ? '<span class="you" title="Your team" aria-label="Your team">★</span>' : "";
   return isHome
     ? `<div class="bug-team left">${chip(team)}${you}${scoreEl}</div>`
     : `<div class="bug-team right">${scoreEl}${you}${chip(team)}</div>`;
