@@ -26,6 +26,8 @@ from pathlib import Path
 from nba_api.stats.endpoints import leaguedashteamstats, synergyplaytypes
 from nba_api.stats.static import teams as static_teams
 
+from cities import CITIES   # teams appear by home city only
+
 PLAY_GROUPS = {
     "isolation": ["Isolation"],
     "pick_and_roll": ["PRBallHandler", "PRRollman"],
@@ -116,11 +118,12 @@ def main() -> None:
 
     info = {t["id"]: t for t in static_teams.get_teams()}
     teams = []
-    for team_id, shots in sorted(shooting.items(), key=lambda kv: info[kv[0]]["abbreviation"]):
+    for team_id, shots in sorted(shooting.items(), key=lambda kv: CITIES[info[kv[0]]["abbreviation"]][1]):
         ppp = team_ppp[team_id]
+        city, code = CITIES[info[team_id]["abbreviation"]]
         teams.append({
-            "name": info[team_id]["full_name"],
-            "abbreviation": info[team_id]["abbreviation"],
+            "name": city,
+            "abbreviation": code,
             **shots,
             "offense_ppp": ppp["offense"],
             "defense_ppp_allowed": ppp["defense"],

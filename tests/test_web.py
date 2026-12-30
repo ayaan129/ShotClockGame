@@ -20,7 +20,7 @@ def new_game(**body) -> dict:
 def test_index_page_loads():
     res = client.get("/")
     assert res.status_code == 200
-    assert "CLUTCH" in res.text
+    assert "SHOT" in res.text
 
 
 def test_same_seed_same_scenario():

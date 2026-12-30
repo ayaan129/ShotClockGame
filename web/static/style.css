@@ -1,4 +1,4 @@
-/* Clutch Time: retro pixel arena. Pixel fonts are SIL OFL, bundled in fonts/. */
+/* Shot Clock: retro pixel arena. Pixel fonts are SIL OFL, bundled in fonts/. */
 
 @font-face {
   font-family: "Press Start 2P";
@@ -179,6 +179,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   gap: 10px;
   padding-bottom: 14px;
 }
+.side-screen > * { position: relative; z-index: 1; }
 .side-strip { width: 100%; height: 10px; background: var(--strip); box-shadow: inset 0 -3px 0 0 var(--strip-2); }
 .side-label { font-family: var(--pixel); font-size: 10px; color: var(--muted); }
 .side-dots { display: flex; flex-direction: column; gap: 8px; }
@@ -214,6 +215,18 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 }
 
 .main-screen { background: #050608; box-shadow: inset 0 0 0 4px #0c0e12; }
+/* The LED grid stays on the video area; the score bar below it reads clean. */
+.main-screen.led-screen::after { content: none; }
+.video::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.42) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.42) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
 
 /* The "video" area: a pixel court on screen, with the big moment over it. */
 .video {
@@ -241,7 +254,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 
 .message {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   font-family: var(--pixel);
   font-size: clamp(14px, 3vw, 22px);
   letter-spacing: 2px;
@@ -257,7 +270,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 .message.pop { animation: pop 0.45s steps(3); }
 .video-sub {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   font-family: var(--pixel);
   font-size: 8px;
   color: var(--text);
@@ -332,6 +345,9 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 .clock.low { animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0.45; } }
 
+/* Timeouts row under the score bar: phones only (bigger screens use the side panel). */
+.to-strip { display: none; }
+
 /* The ring band under the cube, in three pieces that follow the cube's shape:
    angled ends under the side panels and a flat front. Text scrolls around it
    as if the ring wraps all the way around the back of the board. */
@@ -369,43 +385,31 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   position: relative;
   height: 100%;
   overflow: hidden;
-  background: var(--home);
+  background-color: var(--home);
+  background-image:
+    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px);
+  background-size: 3px 3px;
   box-shadow: inset 0 3px 0 0 rgba(255, 255, 255, 0.14), inset 0 -4px 0 0 rgba(0, 0, 0, 0.3);
 }
-.band-led::after {     /* LED grid, plus shading on the ends turned away from you */
+.band-led::after {     /* shading on the ends turned away from you */
   content: "";
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px);
-  background-size: 3px 3px;
 }
-.band-seg.left .band-led::after {
-  background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to left, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5));
-  background-size: 3px 3px, 3px 3px, 100% 100%;
-}
-.band-seg.right .band-led::after {
-  background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.25) 1px, transparent 1px),
-    linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5));
-  background-size: 3px 3px, 3px 3px, 100% 100%;
-}
+.band-seg.left .band-led::after { background: linear-gradient(to left, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5)); }
+.band-seg.right .band-led::after { background: linear-gradient(to right, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5)); }
 /* Home bucket: the band blinks green, like the arena's other accent lights. */
 .band.celebrate .band-led { animation: band-green 0.27s steps(1) 11 both; }
 .band.celebrate .band-item { color: #04170b; text-shadow: none; }
 .band.celebrate .band-item .tag { background: #04170b; color: #2bff7a; }
 @keyframes band-green {
-  0% { background: #2bff7a; }
-  50% { background: #13b257; }
+  0% { background-color: #2bff7a; }
+  50% { background-color: #13b257; }
 }
-.band.celebrate .band-led { background: #2bff7a; }
+.band.celebrate .band-led { background-color: #2bff7a; }
 .band-strip { position: absolute; top: 0; bottom: 0; left: 0; will-change: transform; }
 .band-item {
   position: absolute;
@@ -684,14 +688,24 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   .side { padding: 5px 3px; }
   .side-screen { gap: 6px; padding-bottom: 8px; }
   .side-strip { height: 6px; }
-  .side-label { display: none; }
-  .side-dots { gap: 5px; }
-  .to { width: 7px; height: 7px; }
+  .side-label, .side-dots { display: none; }   /* timeouts move to the row under the score bar */
+  .to-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px 6px;
+    background: #0d1017;
+    border-top: 2px solid #1b2030;
+  }
+  .to-strip.right { justify-content: flex-end; }
+  .to-label { font-family: var(--pixel); font-size: 7px; color: var(--amber); letter-spacing: 1px; }
+  .to-pips { display: flex; gap: 5px; }
+  .to-strip .to { width: 14px; height: 8px; }
   .lamp { width: 9px; height: 9px; }
   .front { padding: 5px; }
   .video { height: 62px; gap: 4px; }
   .message { font-size: 13px; letter-spacing: 1px; padding: 4px 8px 3px; }
-  .video-sub { font-size: 6px; }
+  .video-sub { font-size: 7px; }
   .band { height: 32px; }
   .band-seg { padding: 4px 0; }
   .band-item { font-size: 9px; gap: 8px; }

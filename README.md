@@ -1,6 +1,6 @@
-# Clutch Time: Simulation Engine
+# Shot Clock: Simulation Engine
 
-The core of Clutch Time: a daily end-of-game basketball decision game.
+The core of Shot Clock: a daily end-of-game basketball decision game.
 This engine is plain Python with no web or database code yet. The FastAPI backend wraps it later.
 
 ## Setup

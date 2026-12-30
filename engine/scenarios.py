@@ -36,4 +36,4 @@ def random_scenario(rng: random.Random, teams: list[Team] = ALL_TEAMS) -> Scenar
 def daily_scenario(day: date | None = None, teams: list[Team] = ALL_TEAMS) -> Scenario:
     """Everyone who plays on the same date gets the same scenario."""
     day = day or date.today()
-    return random_scenario(random.Random(f"clutch-time-{day.isoformat()}"), teams)
+    return random_scenario(random.Random(f"shot-clock-{day.isoformat()}"), teams)

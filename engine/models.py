@@ -1,5 +1,5 @@
 """
-Data models for the Clutch Time engine.
+Data models for the Shot Clock engine.
 
 These are just containers for data. No game logic lives here.
 Everything else in the engine passes these objects around.

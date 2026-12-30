@@ -1,4 +1,4 @@
-// Clutch Time web UI. All game logic lives on the server (engine/);
+// Shot Clock web UI. All game logic lives on the server (engine/);
 // this file only draws the state it gets back and sends button presses.
 // The arena behind the page (crowd, court) is in arena.js.
 
@@ -258,7 +258,7 @@ function sidePanel(g, team, which) {
   const hasBall = !g.is_over && g.user_has_ball === isUser;
   const dots = isUser
     ? `<span class="side-label">T.O.</span>
-       <div class="side-dots">${[0, 1, 2].map((i) => `<span class="to ${i < g.user_timeouts ? "on" : ""}"></span>`).join("")}</div>`
+       <div class="side-dots">${timeoutPips(g)}</div>`
     : "";
   return `
     <div class="face side ${which}">
@@ -268,6 +268,13 @@ function sidePanel(g, team, which) {
         <span class="lamp ${hasBall ? "on" : ""}" title="${hasBall ? `${esc(team.abbreviation)} ball` : ""}"></span>
       </div>
     </div>`;
+}
+
+// Your timeouts as LED pips: 3 slots in regulation, 2 in overtime.
+function timeoutPips(g) {
+  const slots = g.period > 4 ? 2 : 3;
+  return Array.from({ length: slots }, (_, i) =>
+    `<span class="to ${i < g.user_timeouts ? "on" : ""}"></span>`).join("");
 }
 
 // One team's end of the score bar. Home sits on the left, like a real arena board.
@@ -315,6 +322,10 @@ function renderJumbotron(before) {
           </div>
           ${bugTeam(g, away, homeIsUser ? g.opp_score : g.user_score, { isUser: !homeIsUser, isHome: false })}
         </div>
+        <div class="to-strip ${homeIsUser ? "left" : "right"}" aria-label="Your timeouts: ${g.user_timeouts}">
+          <span class="to-label">★ ${esc(g.user.abbreviation)} TIMEOUTS</span>
+          <span class="to-pips">${timeoutPips(g)}</span>
+        </div>
       </div>
     </div>
     ${sidePanel(g, away, "right")}`;
@@ -334,12 +345,12 @@ function finalBand(g) {
   const tone = { WIN: "good", LOSS: "bad" }[g.result] || "";
   if (g.result === "PUSH") return { tag: "FINAL", tone, text: "TIE GAME" };
   const winner = g.result === "WIN" ? g.user : g.opponent;
-  return { tag: "FINAL", tone, text: `${winner.name} WIN` };
+  return { tag: "FINAL", tone, text: `${winner.name} WINS` };
 }
 
 // The line that rides on the other side of the ring from the latest play.
 function branding(g) {
-  return { tag: "CLUTCH TIME", text: `${awayTeam(g).name} at ${homeTeam(g).name}` };
+  return { tag: "SHOT CLOCK", text: `${awayTeam(g).name} at ${homeTeam(g).name}` };
 }
 
 // A short label in front of each play-by-play line on the band.

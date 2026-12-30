@@ -28,7 +28,7 @@ from web.team_colors import colors_for
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CATCH_AND_SHOOT = "catch_and_shoot"
 
-app = FastAPI(title="Clutch Time")
+app = FastAPI(title="Shot Clock")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

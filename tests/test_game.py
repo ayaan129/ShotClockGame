@@ -9,13 +9,13 @@ import pytest
 from engine import game as game_module
 from engine.game import Game
 from engine.models import DefenseType, PlayType, Scenario, ShotType, SituationalAction
-from tests.fixtures import LAKERS, ROCKETS
+from tests.fixtures import LOS_ANGELES, HOUSTON
 
 
 def make_game(score_diff=-4, seconds_left=134, timeouts=2, has_ball=True, seed=42) -> Game:
     scenario = Scenario(
-        user_team=ROCKETS,
-        opponent=LAKERS,
+        user_team=HOUSTON,
+        opponent=LOS_ANGELES,
         user_is_home=False,
         score_diff=score_diff,
         seconds_left=seconds_left,

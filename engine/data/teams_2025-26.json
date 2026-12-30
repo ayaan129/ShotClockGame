@@ -23,7 +23,7 @@
   },
   "teams": [
     {
-      "name": "Atlanta Hawks",
+      "name": "Atlanta",
       "abbreviation": "ATL",
       "two_pt_pct": 0.5516,
       "three_pt_pct": 0.371,
@@ -40,7 +40,7 @@
       }
     },
     {
-      "name": "Brooklyn Nets",
+      "name": "Brooklyn",
       "abbreviation": "BKN",
       "two_pt_pct": 0.5284,
       "three_pt_pct": 0.3404,
@@ -57,7 +57,7 @@
       }
     },
     {
-      "name": "Boston Celtics",
+      "name": "Boston",
       "abbreviation": "BOS",
       "two_pt_pct": 0.555,
       "three_pt_pct": 0.3669,
@@ -74,7 +74,7 @@
       }
     },
     {
-      "name": "Charlotte Hornets",
+      "name": "Charlotte",
       "abbreviation": "CHA",
       "two_pt_pct": 0.5381,
       "three_pt_pct": 0.3784,
@@ -91,7 +91,7 @@
       }
     },
     {
-      "name": "Chicago Bulls",
+      "name": "Chicago",
       "abbreviation": "CHI",
       "two_pt_pct": 0.5586,
       "three_pt_pct": 0.3556,
@@ -108,7 +108,7 @@
       }
     },
     {
-      "name": "Cleveland Cavaliers",
+      "name": "Cleveland",
       "abbreviation": "CLE",
       "two_pt_pct": 0.5779,
       "three_pt_pct": 0.3597,
@@ -125,7 +125,7 @@
       }
     },
     {
-      "name": "Dallas Mavericks",
+      "name": "Dallas",
       "abbreviation": "DAL",
       "two_pt_pct": 0.5332,
       "three_pt_pct": 0.3438,
@@ -142,7 +142,7 @@
       }
     },
     {
-      "name": "Denver Nuggets",
+      "name": "Denver",
       "abbreviation": "DEN",
       "two_pt_pct": 0.5652,
       "three_pt_pct": 0.3957,
@@ -159,7 +159,7 @@
       }
     },
     {
-      "name": "Detroit Pistons",
+      "name": "Detroit",
       "abbreviation": "DET",
       "two_pt_pct": 0.5531,
       "three_pt_pct": 0.356,
@@ -176,24 +176,7 @@
       }
     },
     {
-      "name": "Golden State Warriors",
-      "abbreviation": "GSW",
-      "two_pt_pct": 0.5652,
-      "three_pt_pct": 0.3556,
-      "ft_pct": 0.8072,
-      "offense_ppp": {
-        "isolation": 0.9494,
-        "pick_and_roll": 0.9126,
-        "run_a_set": 1.1729
-      },
-      "defense_ppp_allowed": {
-        "isolation": 0.9327,
-        "pick_and_roll": 0.9318,
-        "run_a_set": 1.1059
-      }
-    },
-    {
-      "name": "Houston Rockets",
+      "name": "Houston",
       "abbreviation": "HOU",
       "two_pt_pct": 0.5402,
       "three_pt_pct": 0.3643,
@@ -210,7 +193,7 @@
       }
     },
     {
-      "name": "Indiana Pacers",
+      "name": "Indianapolis",
       "abbreviation": "IND",
       "two_pt_pct": 0.5329,
       "three_pt_pct": 0.3557,
@@ -227,8 +210,8 @@
       }
     },
     {
-      "name": "Los Angeles Clippers",
-      "abbreviation": "LAC",
+      "name": "Inglewood",
+      "abbreviation": "ING",
       "two_pt_pct": 0.5638,
       "three_pt_pct": 0.3676,
       "ft_pct": 0.8227,
@@ -244,8 +227,8 @@
       }
     },
     {
-      "name": "Los Angeles Lakers",
-      "abbreviation": "LAL",
+      "name": "Los Angeles",
+      "abbreviation": "LA",
       "two_pt_pct": 0.5954,
       "three_pt_pct": 0.3591,
       "ft_pct": 0.763,
@@ -261,7 +244,7 @@
       }
     },
     {
-      "name": "Memphis Grizzlies",
+      "name": "Memphis",
       "abbreviation": "MEM",
       "two_pt_pct": 0.5363,
       "three_pt_pct": 0.3527,
@@ -278,7 +261,7 @@
       }
     },
     {
-      "name": "Miami Heat",
+      "name": "Miami",
       "abbreviation": "MIA",
       "two_pt_pct": 0.5415,
       "three_pt_pct": 0.3614,
@@ -295,7 +278,7 @@
       }
     },
     {
-      "name": "Milwaukee Bucks",
+      "name": "Milwaukee",
       "abbreviation": "MIL",
       "two_pt_pct": 0.5529,
       "three_pt_pct": 0.3869,
@@ -312,7 +295,7 @@
       }
     },
     {
-      "name": "Minnesota Timberwolves",
+      "name": "Minneapolis",
       "abbreviation": "MIN",
       "two_pt_pct": 0.5621,
       "three_pt_pct": 0.37,
@@ -329,8 +312,8 @@
       }
     },
     {
-      "name": "New Orleans Pelicans",
-      "abbreviation": "NOP",
+      "name": "New Orleans",
+      "abbreviation": "NOL",
       "two_pt_pct": 0.531,
       "three_pt_pct": 0.3469,
       "ft_pct": 0.7837,
@@ -346,8 +329,8 @@
       }
     },
     {
-      "name": "New York Knicks",
-      "abbreviation": "NYK",
+      "name": "New York",
+      "abbreviation": "NYC",
       "two_pt_pct": 0.5559,
       "three_pt_pct": 0.3728,
       "ft_pct": 0.7923,
@@ -363,7 +346,7 @@
       }
     },
     {
-      "name": "Oklahoma City Thunder",
+      "name": "Oklahoma City",
       "abbreviation": "OKC",
       "two_pt_pct": 0.5717,
       "three_pt_pct": 0.3648,
@@ -380,7 +363,7 @@
       }
     },
     {
-      "name": "Orlando Magic",
+      "name": "Orlando",
       "abbreviation": "ORL",
       "two_pt_pct": 0.5404,
       "three_pt_pct": 0.3433,
@@ -397,7 +380,7 @@
       }
     },
     {
-      "name": "Philadelphia 76ers",
+      "name": "Philadelphia",
       "abbreviation": "PHI",
       "two_pt_pct": 0.5348,
       "three_pt_pct": 0.3491,
@@ -414,7 +397,7 @@
       }
     },
     {
-      "name": "Phoenix Suns",
+      "name": "Phoenix",
       "abbreviation": "PHX",
       "two_pt_pct": 0.5325,
       "three_pt_pct": 0.3614,
@@ -431,7 +414,7 @@
       }
     },
     {
-      "name": "Portland Trail Blazers",
+      "name": "Portland",
       "abbreviation": "POR",
       "two_pt_pct": 0.5511,
       "three_pt_pct": 0.3426,
@@ -448,7 +431,24 @@
       }
     },
     {
-      "name": "Sacramento Kings",
+      "name": "San Antonio",
+      "abbreviation": "SA",
+      "two_pt_pct": 0.5738,
+      "three_pt_pct": 0.3591,
+      "ft_pct": 0.7867,
+      "offense_ppp": {
+        "isolation": 0.8911,
+        "pick_and_roll": 0.9764,
+        "run_a_set": 1.1294
+      },
+      "defense_ppp_allowed": {
+        "isolation": 0.9286,
+        "pick_and_roll": 0.8834,
+        "run_a_set": 1.0842
+      }
+    },
+    {
+      "name": "Sacramento",
       "abbreviation": "SAC",
       "two_pt_pct": 0.5318,
       "three_pt_pct": 0.3405,
@@ -465,24 +465,41 @@
       }
     },
     {
-      "name": "San Antonio Spurs",
-      "abbreviation": "SAS",
-      "two_pt_pct": 0.5738,
-      "three_pt_pct": 0.3591,
-      "ft_pct": 0.7867,
+      "name": "San Francisco",
+      "abbreviation": "SF",
+      "two_pt_pct": 0.5652,
+      "three_pt_pct": 0.3556,
+      "ft_pct": 0.8072,
       "offense_ppp": {
-        "isolation": 0.8911,
-        "pick_and_roll": 0.9764,
-        "run_a_set": 1.1294
+        "isolation": 0.9494,
+        "pick_and_roll": 0.9126,
+        "run_a_set": 1.1729
       },
       "defense_ppp_allowed": {
-        "isolation": 0.9286,
-        "pick_and_roll": 0.8834,
-        "run_a_set": 1.0842
+        "isolation": 0.9327,
+        "pick_and_roll": 0.9318,
+        "run_a_set": 1.1059
       }
     },
     {
-      "name": "Toronto Raptors",
+      "name": "Salt Lake City",
+      "abbreviation": "SLC",
+      "two_pt_pct": 0.5496,
+      "three_pt_pct": 0.3446,
+      "ft_pct": 0.7861,
+      "offense_ppp": {
+        "isolation": 0.8826,
+        "pick_and_roll": 0.9261,
+        "run_a_set": 1.0755
+      },
+      "defense_ppp_allowed": {
+        "isolation": 0.9717,
+        "pick_and_roll": 1.0158,
+        "run_a_set": 1.1801
+      }
+    },
+    {
+      "name": "Toronto",
       "abbreviation": "TOR",
       "two_pt_pct": 0.5551,
       "three_pt_pct": 0.354,
@@ -499,24 +516,7 @@
       }
     },
     {
-      "name": "Utah Jazz",
-      "abbreviation": "UTA",
-      "two_pt_pct": 0.5496,
-      "three_pt_pct": 0.3446,
-      "ft_pct": 0.7861,
-      "offense_ppp": {
-        "isolation": 0.8826,
-        "pick_and_roll": 0.9261,
-        "run_a_set": 1.0755
-      },
-      "defense_ppp_allowed": {
-        "isolation": 0.9717,
-        "pick_and_roll": 1.0158,
-        "run_a_set": 1.1801
-      }
-    },
-    {
-      "name": "Washington Wizards",
+      "name": "Washington",
       "abbreviation": "WAS",
       "two_pt_pct": 0.5328,
       "three_pt_pct": 0.3587,

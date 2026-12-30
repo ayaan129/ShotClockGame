@@ -1,5 +1,5 @@
 """
-Play Clutch Time in the terminal.
+Play Shot Clock in the terminal.
 
     python cli.py             a random scenario
     python cli.py --daily     today's scenario (the same for everyone)
@@ -177,7 +177,7 @@ def describe_scenario(sc: Scenario) -> str:
     where = "at home" if sc.user_is_home else "on the road"
     ball = "Your ball." if sc.user_has_ball else "Their ball."
     timeouts = f"{sc.user_timeouts} timeout{'' if sc.user_timeouts == 1 else 's'}"
-    return (f"You're the {sc.user_team.name}, {score} against the {sc.opponent.name} {where} "
+    return (f"You're {sc.user_team.name}, {score} against {sc.opponent.name} {where} "
             f"with {format_clock(sc.seconds_left)} left and {timeouts}. {ball}")
 
 
@@ -187,7 +187,7 @@ def shooting_line(team: Team) -> str:
 
 
 def pick_scenario() -> Scenario:
-    parser = argparse.ArgumentParser(description="Play Clutch Time in the terminal.")
+    parser = argparse.ArgumentParser(description="Play Shot Clock in the terminal.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--daily", action="store_true", help="today's scenario, the same for everyone")
     group.add_argument("--seed", type=int, help="a specific scenario, to replay it")
@@ -204,7 +204,7 @@ def main() -> None:
     game = Game(pick_scenario())
     sc = game.scenario
     print("=" * 40)
-    print("CLUTCH TIME")
+    print("SHOT CLOCK")
     print("=" * 40)
     print(describe_scenario(sc))
     print("\nSeason shooting:")
