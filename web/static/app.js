@@ -606,7 +606,7 @@ function renderDefense(el) {
   }
 
   el.innerHTML = `
-    <div class="panel-head">${shotClockHtml("mini")}<h2>${esc(g.opponent.abbreviation)} BALL. PICK A DEFENSE</h2><span class="hint">keys 1–${key - 1}</span></div>
+    <div class="panel-head"><h2>${esc(g.opponent.abbreviation)} BALL. PICK A DEFENSE</h2><span class="hint">keys 1–${key - 1}</span></div>
     <div class="grid">${defenses}</div>
     ${specials ? `<div class="section-label">SITUATIONAL</div><div class="grid">${specials}</div>` : ""}`;
 }
@@ -639,9 +639,9 @@ function openSummary() {
 // Decision shot clock: 24 seconds to make each call
 // ---------------------------------------------------------------------------
 
-// Starts fresh after every action. Runs out on offense: shot clock violation
-// (a turnover). Runs out on defense: a defense is picked for you. It pauses
-// while the tab is hidden and while a request is on its way.
+// Offense only: starts fresh after every action while you have the ball, and
+// running out is a shot clock violation (a turnover). On defense it sits dark.
+// It pauses while the tab is hidden and while a request is on its way.
 const SHOT_CLOCK_SECONDS = 24;
 const ShotClock = (() => {
   let deadline = null;     // performance.now() when time is up; null when stopped
@@ -686,22 +686,17 @@ const ShotClock = (() => {
   return {
     reset() {
       paused = null;
-      deadline = game && !game.is_over ? performance.now() + SHOT_CLOCK_SECONDS * 1000 : null;
+      const onOffense = game && !game.is_over && game.user_has_ball;
+      deadline = onOffense ? performance.now() + SHOT_CLOCK_SECONDS * 1000 : null;
       draw();
     },
   };
 })();
 
 function expire() {
-  if (!game || game.is_over) return;
-  if (game.user_has_ball) {
-    toast("Shot clock violation! You ran out of time to call it.");
-    act({ type: "violation" });
-  } else {
-    const d = DEFENSES[Math.floor(Math.random() * DEFENSES.length)];
-    toast(`Out of time! Defense picked for you: ${d.name}.`);
-    act({ type: "defense", defense: d.id });
-  }
+  if (!game || game.is_over || !game.user_has_ball) return;
+  toast("Shot clock violation! You ran out of time to call it.");
+  act({ type: "violation" });
 }
 
 // ---------------------------------------------------------------------------
