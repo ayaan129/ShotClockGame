@@ -6,6 +6,17 @@ The web version: a small FastAPI app around the engine.
 
 All game logic stays in engine/. This file only turns HTTP requests into
 Game method calls and Game state into JSON. The page in web/static/ draws it.
+
+The API the page (web/static/app.js) uses:
+
+    GET  /                               the page itself (index.html)
+    POST /api/games                      start a game -> full game JSON
+    GET  /api/games/{id}                 current game JSON
+    GET  /api/games/{id}/shots?play=...  make chances + boosts for a picked play
+    POST /api/games/{id}/actions         do something (offense, steal...) -> game JSON
+
+Every response that returns a game uses game_view() below, so that function
+is the complete list of what the browser knows about a game.
 """
 
 import random
@@ -44,6 +55,7 @@ async def always_fresh_page(request, call_next):
 
 @dataclass
 class Session:
+    """One player's game, kept in memory under a random id."""
     game: Game
     mode: str
     seed: int | None
@@ -60,6 +72,7 @@ sessions: dict[str, Session] = {}
 
 
 def prune_sessions(now: float | None = None) -> None:
+    """Drop idle games, then the oldest ones if there are still too many."""
     now = time.monotonic() if now is None else now
     for game_id in [g for g, s in sessions.items() if now - s.last_used > SESSION_TTL_SECONDS]:
         del sessions[game_id]
@@ -73,12 +86,17 @@ def prune_sessions(now: float | None = None) -> None:
 # Requests
 # ---------------------------------------------------------------------------
 
+# Pydantic checks each request body against these, so a bad request gets a
+# 422 error before it ever reaches the engine.
+
 class NewGameRequest(BaseModel):
     mode: Literal["random", "daily"] = "random"
     seed: int | None = None
 
 
 class ActionRequest(BaseModel):
+    """One player decision. `type` picks the Game method (see take_action);
+    the other fields are only needed by some types."""
     type: Literal["offense", "defense", "timeout", "catch_and_shoot", "hold", "foul", "steal", "run_out", "violation"]
     play: PlayType | None = None
     shot: ShotType | None = None
@@ -94,6 +112,7 @@ class ActionRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 def team_view(team: Team) -> dict:
+    """A team as JSON, with its colors for the crowd, court and scoreboard."""
     return {
         "name": team.name,
         "abbreviation": team.abbreviation,
@@ -104,6 +123,7 @@ def team_view(team: Team) -> dict:
     }
 
 
+# Fixed info the page shows on the play buttons (clock use, turnover risk).
 PLAYS = [
     {
         "id": play.value,
@@ -114,6 +134,7 @@ PLAYS = [
     for play in PlayType
 ]
 
+# Other engine constants the page needs for its button labels and the steal scene.
 TUNING = {
     "catch_and_shoot_seconds": list(simulation.CATCH_AND_SHOOT_SECONDS),
     "catch_and_shoot_turnover_risk": probability.CATCH_AND_SHOOT_TURNOVER_RATE,
@@ -123,6 +144,8 @@ TUNING = {
 
 
 def game_view(game_id: str, session: Session) -> dict:
+    """Everything the page needs to draw the game: score, clock, which buttons
+    to show ("actions"), the play-by-play log, and the result once it's over."""
     game, s, sc = session.game, session.game.state, session.game.scenario
     return {
         "id": game_id,
@@ -157,6 +180,7 @@ def game_view(game_id: str, session: Session) -> dict:
 
 
 def get_session(game_id: str) -> Session:
+    """Look up a game (404 if it expired or the server restarted) and mark it used."""
     if game_id not in sessions:
         raise HTTPException(404, "That game has expired. Starting a new one.")
     session = sessions[game_id]
@@ -175,6 +199,7 @@ def index() -> FileResponse:
 
 @app.post("/api/games")
 def new_game(req: NewGameRequest) -> dict:
+    """Daily: today's shared scenario. Random: a seeded one, so it can be replayed."""
     if req.mode == "daily":
         seed = None
         scenario = scenarios.daily_scenario()
@@ -234,6 +259,7 @@ def shot_options(game_id: str, play: str) -> dict:
 
 
 def _needs(value, name: str):
+    """Fail with a clear message when an action is missing a field it needs."""
     if value is None:
         raise ValueError(f"This action needs a {name}.")
     return value
@@ -241,6 +267,8 @@ def _needs(value, name: str):
 
 @app.post("/api/games/{game_id}/actions")
 def take_action(game_id: str, action: ActionRequest) -> dict:
+    """Route one decision to the matching Game method, then return the new state.
+    The engine raises ValueError for anything illegal; that becomes a 400."""
     session = get_session(game_id)
     game = session.game
     try:

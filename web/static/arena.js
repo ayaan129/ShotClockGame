@@ -5,9 +5,21 @@
 // Depth comes from perspective (back rows of fans are smaller and darker, floor
 // planks get thinner toward the far sideline) and a vignette around the edges.
 //
+// The screen, top to bottom (in art pixels; H is the canvas height):
+//   0 .. standsTop (12% of H)      dark rafters, trusses, a row of lights, LED ribbon
+//   standsTop .. courtTop (64%)    the stands: rows of fans, small in back, big in front
+//   courtTop - 9 .. courtTop       courtside LED boards in home colors
+//   courtTop .. floorTop           painted apron and the far sideline
+//   floorTop .. H                  hardwood, center circle and the half-court line
+//
+// Public API, used by app.js and steal.js:
 //   Arena.setTeams(homeColors, awayColors)   who's in the stands
 //   Arena.cheer("home" | "away", strength)   that side's fans jump (strength 0..1)
+//   Arena.celebrate()                        green light show for a home bucket
 //   Arena.setTension(0..1)                   restless crowd late in the game
+//   Arena.floorRow()                         where the hardwood starts (steal.js meets it)
+//
+// Everything animates at a low FPS on purpose, for the retro look.
 
 const Arena = (() => {
   const PX = 4;
@@ -24,6 +36,7 @@ const Arena = (() => {
   // Light maple with only slight board-to-board variation, like a modern NBA floor.
   const WOOD = ["#dba86e", "#d7a369", "#deac73", "#d4a065", "#d9a56b"];
 
+  // State. W and H are the canvas size in art pixels, not screen pixels.
   let W = 0, H = 0;
   let home = { primary: "#555b66", secondary: "#9aa3b2" };
   let away = { primary: "#3a3f48", secondary: "#c9ced6" };
@@ -31,9 +44,9 @@ const Arena = (() => {
   let fans = [];
   let planks = [];
   let floorRows = [];
-  let excitement = { home: 0, away: 0 };
-  let tension = 0;
-  let frame = 0;
+  let excitement = { home: 0, away: 0 };   // set by cheer(), fades a little every frame
+  let tension = 0;                         // 0 calm, 0.5 last minute, 1 last 30 seconds
+  let frame = 0;                           // animation frame counter, drives every wiggle
   let glow = 0;       // frames left of the green home-score light show
 
   const GREEN = "#2bff7a";
@@ -159,6 +172,8 @@ const Arena = (() => {
     draw();
   }
 
+  // Drawing helpers: a filled block snapped to whole art pixels, and a color
+  // darkened by `amount` (0.1 = 10% darker).
   function rect(x, y, w, h, color) {
     ctx.fillStyle = color;
     ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
@@ -221,6 +236,9 @@ const Arena = (() => {
     }
   }
 
+  // One fan. How much they move depends on their side's excitement (a cheer:
+  // bounce with arms up), else on the game's tension (fidgeting), else an
+  // occasional idle bob. Each fan's random phase keeps them out of sync.
   function drawFan(f) {
     const s = f.scale;
     const ex = excitement[f.side] * f.energy;
@@ -349,6 +367,7 @@ const Arena = (() => {
     ctx.fillRect(0, 0, W, H);
   }
 
+  // One full frame, painted back to front.
   function draw() {
     if (!W) return;
     drawRafters();
@@ -362,6 +381,8 @@ const Arena = (() => {
   // Loop
   // ---------------------------------------------------------------------------
 
+  // Runs every animation frame but only redraws FPS times a second. Excitement
+  // decays 5% per frame, so a cheer dies down over a couple of seconds.
   let last = 0;
   function loop(t) {
     requestAnimationFrame(loop);

@@ -4,7 +4,11 @@ The dice-rolling layer: resolves one possession at a time.
 This is where randomness lives. Every function takes an `rng` (a random.Random)
 instead of using the global `random` module. That lets you:
   - pass a seeded rng in tests so results are repeatable
-  - later, seed the daily scenario so everyone gets the same setup
+  - seed the daily scenario so everyone gets the same setup
+
+Each resolve_* function takes the choices made, asks probability.py for the
+odds, rolls the dice, and returns a PossessionResult (points, seconds used,
+play-by-play line). game.py then applies that result to the score and clock.
 """
 
 import random

@@ -42,5 +42,6 @@ FALLBACK = ("#8B96A8", "#E8ECF2")
 
 
 def colors_for(abbreviation: str) -> dict[str, str]:
+    """A team's colors as {"primary", "secondary"}; gray for an unknown code."""
     primary, secondary = TEAM_COLORS.get(abbreviation, FALLBACK)
     return {"primary": primary, "secondary": secondary}

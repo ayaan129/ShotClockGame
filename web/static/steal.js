@@ -16,11 +16,18 @@
 //
 // Court coordinates are in feet: X across (0 = the middle, + = right as the
 // camera sees it), d out from the near baseline toward half court, h up.
+// Real NBA measurements are used, so the lines land where they should:
+//   court 50 ft wide (X -25..25), 94 long (half court at d = 47)
+//   basket at d = 5.25, 3-point arc 23.75 ft from it, corners at X = +/-22
+//   lane 16 ft wide (X -8..8), free-throw line at d = 19, circle radius 6
+//
+// The file in order: projection helpers, camera framing, the floor (backdrop),
+// player sprites, drawing one frame, the reveal animation, and the public API.
 
 const StealScene = (() => {
   const PX = 4;                    // css px per art pixel, the same as the arena
   const CAM_D = -14;               // the camera sits 14 ft behind the baseline, low, looking out
-  const BASKET_D = 5.25;
+  const BASKET_D = 5.25;           // the rim, 5.25 ft in from the near baseline
 
   const SKIN = ["#ffdbac", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#5c3a1e"];
   const HAIR = ["#1b1b1b", "#2e1c10", "#5a3a1e", "#b8893f", "#1b1b1b", "#0f0f0f"];
@@ -36,20 +43,27 @@ const StealScene = (() => {
   const USER_SPOT = { X: 0, d: 21.5 };   // the middle of the free-throw semicircle
 
   let canvas = null, ctx = null;
+  // Camera, set by frameCamera(): W x H canvas size in art px, CX the screen's
+  // middle column, F the focal length (zoom), Y0 the horizon row, CAM_H the
+  // camera's height in feet.
   let W = 0, H = 0, CX = 0, F = 100, Y0 = 0, CAM_H = 12;
   let floorRow = 0;                      // first art row of our floor: the arena's, above it, shows through
   let bg = null;                         // the floor, rebuilt per size
   let teams = null;                      // { user, opp, home, away, userIsHome }
   let players = [];                      // the four opponents + you
-  let anim = null;
+  let anim = null;                       // the reveal's requestAnimationFrame id
   let last = {};                         // the last frame's options, to redraw after a resize
-  const spr = document.createElement("canvas");
-  const sil = document.createElement("canvas");
+  const spr = document.createElement("canvas");   // scratch canvas: one player sprite
+  const sil = document.createElement("canvas");   // scratch canvas: its dark silhouette, for the outline
 
   // ---------------------------------------------------------------------------
   // Projection and color helpers
   // ---------------------------------------------------------------------------
 
+  // Court point (feet) -> screen point (art px), a simple pinhole camera.
+  // z is the distance from the camera; dividing by it is what makes far things
+  // small and pulls them up toward the horizon Y0. s = art px per foot there,
+  // which is also how big to draw a player standing at that spot.
   function project(X, d, h = 0) {
     const z = d - CAM_D;
     return { x: CX + (F * X) / z, y: Y0 + (F * (CAM_H - h)) / z, s: F / z };
@@ -79,6 +93,15 @@ const StealScene = (() => {
   // Framing: fit the players into the free band of the window
   // ---------------------------------------------------------------------------
 
+  // Picks the zoom (F), camera height (CAM_H) and horizon (Y0) for this window:
+  //   1. Zoom out until all four players fit across the width, but never so
+  //      close that the nearest one is huge.
+  //   2. Two rows are pinned: the far floor must meet the arena's floor row
+  //      (so the stands above line up seamlessly), and the near wings' feet must
+  //      land just above the caption. The camera height that satisfies both
+  //      falls out of the projection formula.
+  //   3. If that height is too low to look right (under 8 ft), clamp it and pin
+  //      only the far edge instead.
   function frameCamera(area) {
     W = Math.ceil(innerWidth / PX);
     H = Math.ceil(innerHeight / PX);
@@ -101,9 +124,14 @@ const StealScene = (() => {
   }
 
   // ---------------------------------------------------------------------------
-  // The backdrop: stands, courtside boards and the floor, built once per size
+  // The backdrop: the half-court floor, built once per size
   // ---------------------------------------------------------------------------
 
+  // Paints the floor one art pixel at a time, working backwards: for each
+  // screen pixel, find the spot on the court it shows (the inverse of
+  // project), then decide its color: wood, paint, a line, or the apron.
+  // Rows above floorRow stay transparent, so the arena canvas shows through.
+  // It's slow-ish, so it runs only on mount and resize, never per frame.
   function buildBackdrop() {
     const off = document.createElement("canvas");
     off.width = W; off.height = H;
@@ -121,6 +149,7 @@ const StealScene = (() => {
       return woods[(((board * 7 + Math.floor((d + board * 3.7) / 9)) % n) + n) % n];
     };
     for (let y = Math.max(floorRow, Math.ceil(Y0 + 1)); y < H; y++) {
+      // this screen row shows the floor at distance z (project() solved for z, h = 0)
       const z = (F * CAM_H) / (y + 0.5 - Y0);
       const d = z + CAM_D;
       if (d > 100) continue;
@@ -128,7 +157,7 @@ const StealScene = (() => {
       const boardsShow = (F * 1.1) / z >= 2;                         // boards blur together far away
       const far = Math.min(1, Math.max(0, (d - 20) / 80));           // 0 near .. 1 at the far end
       for (let x = 0; x < W; x++) {
-        const X = ((x + 0.5 - CX) * z) / F;
+        const X = ((x + 0.5 - CX) * z) / F;     // and this column, the spot X across
         const ax = Math.abs(X);
         let c;
         if (ax > 25 + tol || d > 94 + tol) {
@@ -186,6 +215,7 @@ const StealScene = (() => {
   const DIGITS = ["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
                   "111100111001111", "111100111101111", "111001001010010", "111101111101111", "111101111001111"];
 
+  // Writes a jersey number in the 3x5 font, centered; skipped if it won't fit.
   function drawNumber(g, n, cx, top, color, maxW) {
     const str = String(n);
     const w = str.length * 4 - 1;
@@ -199,6 +229,7 @@ const StealScene = (() => {
     }
   }
 
+  // A pixel basketball: dark outline, orange fill, and seams when big enough.
   function drawBall(g, x, y, s) {
     const r = Math.max(1, Math.round(0.5 * s));
     const cx = Math.round(x), cy = Math.round(y);
@@ -223,6 +254,9 @@ const StealScene = (() => {
 
   // One player into context g, standing at (x, y) with s px per foot.
   // facing: "front" | "back"; pose: "ready" (opponents), "guard" (you, arms out), "shoot".
+  // Every body part is a box() measured in feet from the feet up (a player is
+  // about 6.1 ft tall), painted bottom to top so later parts overlap earlier
+  // ones. Small details (trim, numbers, eyes) only appear when s is big enough.
   function paintPlayer(g, pl, x, y, s, withBall) {
     const { colors, facing, pose, skin, hair, shoe, number } = pl;
     const box = (fx, fy, w, h, color) => {
@@ -300,6 +334,9 @@ const StealScene = (() => {
     ctx.drawImage(spr, ox, oy);
   }
 
+  // The five on the court: four opponents on SPOTS, facing us, and you on
+  // USER_SPOT with your back to us. Looks (skin, hair, shoes, numbers) come from
+  // a random seeded by the game and possession, so they stay put on resize.
   function makePlayers(game) {
     const rand = seeded(`${game.id}:${game.log.length}`);
     const pick = (list) => list[Math.floor(rand() * list.length)];
@@ -326,6 +363,11 @@ const StealScene = (() => {
   // Drawing a frame
   // ---------------------------------------------------------------------------
 
+  // Paint one frame: the floor, then players sorted far to near so closer ones
+  // overlap. opts (all optional, used by the reveal):
+  //   ball   { holder } a player holding it, or { at: {x, y, s} } in flight
+  //   marks  { index: color } a square over a player (green / red on your pick)
+  //   ring   { index, color } a blinking ring at the real ball handler's feet
   function frame(opts = {}) {
     last = opts;
     const { ball = null, marks = {}, ring = null } = opts;
@@ -365,6 +407,8 @@ const StealScene = (() => {
     });
   }
 
+  // Size the canvas to the window, re-frame the camera, rebuild the floor and
+  // redraw the last frame. area = the free band under the scoreboard (css px).
   function layout(area) {
     frameCamera(area);
     canvas.width = W;
@@ -382,9 +426,17 @@ const StealScene = (() => {
   // Reveal: what happened on the guess
   // ---------------------------------------------------------------------------
 
-  const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));
-  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));   // smooth 0..1 ramp
+  const lerp = (a, b, t) => a + (b - a) * t;                            // a..b by t
 
+  // Plays out the server's result (outcome = game.last_steal) over 1.9 seconds:
+  //     0 ms   you lunge toward your pick (it gets a green or red mark)
+  //   250 ms   a blinking ring shows who really had the ball
+  //   450 ms   onCall(): app.js shows COOKIES / THREE / AND 1
+  //   500+ ms  steal: the ball flies to you; three: they shoot, the ball arcs
+  //            toward the camera; and 1: they drive into the paint
+  //  1900 ms   the end; onDone() fires half a second later (1.4 s with reduced
+  //            motion, which skips straight to the last frame)
   function reveal(outcome, onCall, onDone) {
     const you = players.find((pl) => pl.you);
     const picked = players[outcome.picked];
@@ -436,6 +488,7 @@ const StealScene = (() => {
     anim = requestAnimationFrame(step);
   }
 
+  // Public API (see the top of the file).
   return {
     mount(el, game, area) {
       cancelAnimationFrame(anim);

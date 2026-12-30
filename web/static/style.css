@@ -1,4 +1,23 @@
-/* Shot Clock: retro pixel arena. Pixel fonts are SIL OFL, bundled in fonts/. */
+/* Shot Clock: retro pixel arena. Pixel fonts are SIL OFL, bundled in fonts/.
+
+   Every look on the page lives here. Sections, in order (search for the name):
+     Fonts and colors      :root variables; --home/--away are set by app.js
+     Top bar               logo and NEW GAME / DAILY
+     Center-hung scoreboard
+                           the 3D cube: side panels, main screen, LED grid,
+                           score bar, possession arrows, the ring band
+     Decision shot clock   the 24 with the draining ring
+     Timeouts              the three long bars under the score
+     Main column           the buttons panel: play/shot/defense cards, boosts,
+                           matchup reveals
+     Steal                 the full-window court for the steal minigame
+     End of game           the WIN / LOSS panel
+     Play-by-play summary  the end-of-game pop-up
+     Toast                 short messages
+     Phones                everything that changes on narrow screens (<= 600px)
+
+   Layers, back to front: #arena canvas (z -1), steal court (z 0), then the
+   scoreboard and panel in page order. */
 
 @font-face {
   font-family: "Press Start 2P";
@@ -55,6 +74,7 @@ body {
   image-rendering: crisp-edges;
 }
 
+/* Buttons start plain; .choice and .px-btn below give them their looks. */
 button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 button:disabled { cursor: wait; filter: grayscale(0.6) brightness(0.8); }
 button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
@@ -518,6 +538,8 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   padding: 4px;
 }
 
+/* A decision card (a play, shot or defense). Built by choice() in app.js:
+   .key is its shortcut badge, .special the amber situational ones. */
 .choice {
   position: relative;
   text-align: left;
@@ -568,6 +590,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   margin: 20px 4px 10px;
 }
 
+/* Boost tags on the shot cards (WEAKNESS, GOOD LOOK, CLUTCH 3). */
 .boosts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .boost {
   font-family: var(--pixel);
@@ -580,6 +603,7 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 .boost.weakness { background: rgba(255, 176, 0, 0.16); color: var(--amber); }
 .boost.clutch_three { background: rgba(124, 196, 255, 0.16); color: var(--blue); }
 
+/* The matchup line after a play is picked: green weakness, red strength. */
 .reveal {
   padding: 10px 12px;
   margin: 0 4px 16px;

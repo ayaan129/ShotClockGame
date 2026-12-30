@@ -1,7 +1,10 @@
-# Shot Clock: Simulation Engine
+# Shot Clock
 
-The core of Shot Clock: a daily end-of-game basketball decision game.
-This engine is plain Python with no web or database code yet. The FastAPI backend wraps it later.
+An end-of-game basketball decision game. You get the last 1:30 to 3:00 of a
+close game between two real NBA teams (by city), and you call every possession:
+the play and the shot on offense, the defense (or a steal or a foul) on defense.
+
+It runs in the browser (FastAPI + a plain HTML/CSS/JS page) and in the terminal.
 
 ## Setup
 
@@ -9,27 +12,7 @@ This engine is plain Python with no web or database code yet. The FastAPI backen
 python -m venv venv
 source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-pytest                          # tests fail until you write the code. That's the point.
-```
-
-## How it's organized
-
-```
-engine/
-  models.py       Data containers (Team, Scenario, GameState...). DONE.
-  teams.py        Loads all 30 real NBA teams from engine/data/teams_<season>.json.
-  scenarios.py    Random scenarios, plus a daily one seeded by date.
-  data/           Team data saved by scripts/fetch_teams.py. Committed, so the game runs offline.
-  probability.py  Math: team data + choices -> percentages. No randomness. BUILD FIRST.
-  simulation.py   Dice rolls: resolves one possession at a time.      BUILD SECOND.
-  game.py         Runs a full game: clock, score, possession, end.    BUILD THIRD.
-cli.py            Play it in the terminal.                            BUILD FOURTH.
-web/
-  app.py          FastAPI server: turns HTTP requests into Game calls.
-  static/         The page: scoreboard, buttons, play-by-play. Plain HTML/CSS/JS, no build step.
-scripts/
-  fetch_teams.py  Pulls real team stats from stats.nba.com (needs requirements-data.txt).
-tests/            How the engine should behave. fixtures.py has made-up test teams.
+pytest                          # all tests should pass
 ```
 
 ## Playing
@@ -49,6 +32,71 @@ python cli.py --daily     # today's scenario, the same for everyone
 python cli.py --seed 7    # replay a specific scenario
 ```
 
+## How the code fits together
+
+```
+                 ┌──────────────── the browser ────────────────┐
+                 │ index.html  page skeleton                   │
+                 │ app.js      buttons, scoreboard, shot clock │
+                 │ arena.js    background art (crowd, court)   │
+                 │ steal.js    steal minigame court            │
+                 │ style.css   every look                      │
+                 └──────────────────┬──────────────────────────┘
+                                    │ JSON over HTTP
+               web/app.py  (FastAPI: turns requests into Game calls)
+                                    │                 cli.py (terminal) calls
+                                    ▼                 the same Game directly
+   engine/game.py        Game: score, clock, possession, overtime, end
+        │  asks
+   engine/simulation.py  rolls the dice for one possession
+        │  asks
+   engine/probability.py the odds: shooting %, matchups, boosts (no randomness)
+        │  reads
+   engine/teams.py       real team stats from engine/data/teams_<season>.json
+```
+
+**Rule of thumb:** `probability` is pure math, `simulation` rolls dice, `game`
+keeps score, and the front ends (`web/`, `cli.py`) only talk to the player.
+Game rules never live in the front ends: if a rule changes, change the engine.
+
+### Every file
+
+```
+engine/
+  models.py        Data containers: Team, Scenario, GameState, PossessionResult, StealOutcome.
+  teams.py         Loads all 30 teams and league averages from engine/data/.
+  scenarios.py     Random scenarios, plus a daily one seeded by date.
+  probability.py   The odds. Every tuning knob is a CAPITALIZED constant at the top.
+  simulation.py    Dice rolls for each kind of possession, and the CPU's play calling.
+  game.py          The Game class. Its docstring lists every action and how a turn flows.
+  data/            Team data saved by scripts/fetch_teams.py (committed, so no network needed).
+web/
+  app.py           The API (its docstring lists the endpoints) and in-memory game sessions.
+  team_colors.py   Each team's two colors, for the crowd, court and scoreboard.
+  static/          The page. No build step; edit and refresh.
+                   Bump the ?v= numbers in index.html after changes so browsers reload them.
+cli.py             Terminal version. The only file that uses print() and input().
+scripts/
+  balance.py       Plays thousands of games with fixed strategies to check balance.
+  fetch_teams.py   Pulls real team stats from stats.nba.com (needs requirements-data.txt).
+  cities.py        Maps NBA abbreviations to city names and short codes.
+tests/             pytest tests for each engine layer and the API. fixtures.py has made-up teams.
+render.yaml        Hosting on Render's free plan (auto-deploys on push).
+```
+
+### Where to look when you want to change...
+
+| Change | File |
+| --- | --- |
+| Shot percentages, boosts, turnover rates, steal odds | `engine/probability.py` (constants at the top) |
+| How long plays take, how the CPU picks plays | `engine/simulation.py` |
+| When buttons appear (timeout, foul, hold...), overtime, CPU fouls | `engine/game.py` |
+| Starting score / clock / timeout ranges | `engine/scenarios.py` |
+| Button text, the jumbotron's big calls, the 24-second clock | `web/static/app.js` |
+| The crowd, stands and floor art | `web/static/arena.js` |
+| The steal court and its players | `web/static/steal.js` |
+| Colors, sizes, phone layout | `web/static/style.css` |
+
 ## Updating team data
 
 ```bash
@@ -60,22 +108,11 @@ Base shot percentages are each team's real season 2P% / 3P% / FT%. Matchups come
 real points per possession by play type (offense and defense), grouped as
 isolation = Isolation, pick-and-roll = ball handler + roll man, set play = off-screen + handoff + cut.
 
-**Rule of thumb:** `probability` is pure math, `simulation` rolls dice, `game` keeps score,
-and `cli` talks to the player. Keep them separate, because that separation is what lets the
-same engine power a website later.
+## Checking balance
 
-## Build order
+```bash
+python scripts/balance.py -n 2000
+```
 
-1. `probability.py`: make `tests/test_probability.py` pass.
-2. `simulation.py`: write `tests/test_simulation.py` yourself. Use `random.Random(42)`
-   so results repeat.
-3. `game.py`: get a full game running from start to buzzer.
-4. `cli.py`: play it. Then play it 20 more times.
-5. **Sanity check:** write a script that simulates 10,000 games with each strategy
-   (always iso + 3, always set + 2, etc.). If one strategy always wins, rebalance.
-   This is your blackjack simulator idea, applied to this game.
-
-## Done when
-
-You can run `python cli.py`, play a full game, and the results feel like real basketball:
-close games, no strategy that always wins, and the clock running down properly.
+Good balance: smart play wins clearly more than random play, no single dumb
+strategy wins everything, and big deficits are hard but not hopeless.

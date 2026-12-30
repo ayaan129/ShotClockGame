@@ -1,8 +1,23 @@
 """
 The game controller: runs a full game from scenario to final buzzer.
 
-This is the piece your FastAPI backend will call later. Keep it free of
-print() and input() so it works for a web app too. The CLI handles I/O.
+Both front ends drive it: web/app.py (the browser) and cli.py (the terminal).
+It never calls print() or input(), so it works for either. They handle I/O.
+
+How one turn works:
+
+  1. The front end asks what's allowed: available_situational_actions(),
+     plus shot_chance() / shot_boosts() to label the shot buttons.
+  2. The player picks, and the front end calls ONE action method:
+       on offense:  play_offense, catch_and_shoot, hold_for_last_shot,
+                    run_out_clock, use_timeout, shot_clock_violation
+       on defense:  play_defense, go_for_steal, foul
+  3. The action asks simulation.py to roll the possession, adds the points,
+     and hands the result to _finish_possession(), which runs the clock,
+     flips the ball, logs the line, and checks for the buzzer / overtime.
+     (use_timeout is the exception: it doesn't end the possession.)
+
+Every action returns the play-by-play line, which also lands in state.play_log.
 """
 
 import random
@@ -33,6 +48,8 @@ OVERTIME_TIMEOUTS = 2       # NBA rule: 2 per overtime; unused ones don't carry 
 
 
 class Game:
+    """One game in progress. Build it from a Scenario, then call actions."""
+
     def __init__(self, scenario: Scenario, rng: random.Random | None = None):
         self.scenario = scenario
         self.rng = rng or random.Random()
@@ -210,6 +227,8 @@ class Game:
 
     # -- Internals ---------------------------------------------------------
 
+    # The CPU's intentional foul: checked at the start of each user possession.
+    # The web app also uses cpu_may_foul() to warn the player before they pick.
     def cpu_may_foul(self) -> bool:
         """True when the CPU is behind late enough to foul you on your possession."""
         s = self.state
@@ -245,6 +264,8 @@ class Game:
         self._check_game_over()
         return result.description
 
+    # Guards: raise ValueError for an illegal action, which the web app turns
+    # into a 400 response and the CLI prints as a message.
     def _require(self, user_has_ball: bool) -> None:
         if self.state.is_over:
             raise ValueError("The game is over.")
@@ -268,6 +289,7 @@ class Game:
             self.state.is_over = True
 
     def _start_overtime(self) -> None:
+        """Reset the clock to 1:30, give 2 fresh timeouts, and jump ball for possession."""
         s = self.state
         ended = "regulation" if s.period == REGULATION_PERIOD else period_name(s.period)
         s.period += 1

@@ -1,6 +1,25 @@
 // Shot Clock web UI. All game logic lives on the server (engine/);
 // this file only draws the state it gets back and sends button presses.
-// The arena behind the page (crowd, court) is in arena.js.
+//
+// Other files on the page:
+//   arena.js  the pixel-art arena behind everything (crowd, stands, court)
+//   steal.js  the full-window court scene for the steal minigame
+//   style.css every look; index.html is just the empty containers
+//
+// How a click turns into a new screen:
+//
+//   click / key  ->  handle(button)        reads the button's data-* attributes
+//                ->  act(body)             POST /api/games/{id}/actions
+//                ->  game = response       the server's full game state
+//                ->  recordNewLines        adds to the play-by-play summary
+//                ->  describeMoment        the jumbotron's big line (BUCKET!, TURNOVER...)
+//                ->  react                 crowd cheers and green home lights
+//                ->  render                jumbotron + ring band + buttons
+//                ->  ShotClock.reset       a fresh 24 if you have the ball
+//
+// Sections below, in order: constants and state, server calls, teams and the
+// crowd, play-by-play bookkeeping, rendering (jumbotron, band, buttons), the
+// steal minigame, the 24-second decision clock, and input handling.
 
 const DEFENSES = [
   { id: "man_pressure", name: "Press", desc: "Forces turnovers, but gives up easier shots" },
@@ -20,11 +39,19 @@ const REVEALS = {
   strength: "🧱 They defend this well.",
 };
 
-let game = null;            // latest state from the server
-let ui = { mode: "main" };  // main | shots (a play picked) | holdPlay (picking the last play)
+let game = null;            // latest state from the server (see game_view in web/app.py)
+// Which panel the buttons area shows. Lives only in the browser:
+//   main        plays (offense) or defenses (defense), plus situational buttons
+//   shots       a play was picked: choose 2 or 3 (ui also holds play, hold, info)
+//   holdPlay    holding for the last shot: pick the play to run at the buzzer
+//   steal       the steal court is up, waiting for a pick
+//   stealReveal the steal court is playing out the result; buttons stay hidden
+let ui = { mode: "main" };
 let entries = [];           // play-by-play with clock, score and tone, oldest first
 let message = null;         // the jumbotron's big line: { text, tone }
-let busy = false;
+let busy = false;           // true while a request is in flight; blocks double clicks
+
+// Small helpers used everywhere below.
 
 const $ = (id) => document.getElementById(id);
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -36,6 +63,8 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 // Server calls
 // ---------------------------------------------------------------------------
 
+// fetch() wrapper: sends JSON, returns parsed JSON, and turns an error
+// response into a thrown Error carrying the server's message and status.
 async function api(path, options = {}) {
   const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
   const data = await res.json().catch(() => ({}));
@@ -48,6 +77,8 @@ async function api(path, options = {}) {
   return data;
 }
 
+// Runs one server round trip with every button disabled, and shows any
+// error as a toast. All the functions that talk to the server go through this.
 let expired = false;
 async function withBusy(fn) {
   if (busy) return;
@@ -69,6 +100,7 @@ async function withBusy(fn) {
   }
 }
 
+// Start over: "random" (optionally a replayed seed) or "daily".
 function newGame(mode, seed = null) {
   return withBusy(async () => {
     game = await api("/api/games", { method: "POST", body: JSON.stringify({ mode, seed }) });
@@ -83,6 +115,8 @@ function newGame(mode, seed = null) {
   });
 }
 
+// Send one decision to the server and redraw everything from the reply.
+// body matches ActionRequest in web/app.py, e.g. { type: "defense", defense: "zone" }.
 function act(body) {
   return withBusy(async () => {
     const before = game;
@@ -96,6 +130,7 @@ function act(body) {
   });
 }
 
+// A play was picked: fetch its shot chances and boosts, then show the 2 / 3 buttons.
 function pickPlay(play, hold = false) {
   return withBusy(async () => {
     const info = await api(`/api/games/${game.id}/shots?play=${encodeURIComponent(play)}`);
@@ -111,6 +146,7 @@ function pickPlay(play, hold = false) {
 const homeTeam = (g) => (g.user_is_home ? g.user : g.opponent);
 const awayTeam = (g) => (g.user_is_home ? g.opponent : g.user);
 
+// Push both teams' colors into CSS variables (--home, --away...) and the arena canvas.
 function setTeams(g) {
   const home = homeTeam(g).colors;
   const away = awayTeam(g).colors;
@@ -233,6 +269,7 @@ function recordNewLines(before, after) {
 // Rendering
 // ---------------------------------------------------------------------------
 
+// Redraw after any change: scoreboard, the ring band's newest line, and buttons.
 function render({ before = null, fresh = false } = {}) {
   renderJumbotron(before);
   if (fresh) {
@@ -257,13 +294,14 @@ function openingMessage(g) {
   return { text: "ALL TIED UP", tone: "neutral" };
 }
 
+// A team's abbreviation as a little badge in its colors.
 function chip(team) {
   const c = team.colors;
   return `<span class="team-chip" style="--chip-bg:${c.primary};--chip-fg:${textOn(c.primary)};--chip-edge:${c.secondary}">${esc(team.abbreviation)}</span>`;
 }
 
-// A side panel of the cube: the team's color strip, your timeouts (the game only
-// tracks yours), and a lamp that lights for whoever has the ball.
+// A side panel of the cube: the team's color strip and a shot-clock face.
+// (Timeouts live in the bars under the score; possession in the clock box.)
 function sidePanel(g, team, which) {
   return `
     <div class="face side ${which}">
@@ -311,6 +349,8 @@ function possArrow(g, team, isHome) {
     ${lit ? `title="${esc(team.abbreviation)} ball"` : 'aria-hidden="true"'}>${isHome ? "◀" : "▶"}</span>`;
 }
 
+// Rebuilds the whole scoreboard cube from `game`. `before` (the previous
+// state) is only passed right after an action, to animate what changed.
 function renderJumbotron(before) {
   const g = game;
   const home = homeTeam(g);
@@ -353,6 +393,7 @@ function renderJumbotron(before) {
   }
 }
 
+// Pops a score that just changed (the .bump animation in style.css).
 function bump(who) {
   document.querySelector(`[data-score="${who}"]`)?.classList.add("bump");
 }
@@ -478,6 +519,7 @@ function choice({ key, title, sub = "", big = "", extra = "", special = false, d
     </button>`;
 }
 
+// Draws the buttons panel for the current ui.mode (see the list at the top).
 function renderControls() {
   const g = game;
   const el = $("controls");
@@ -508,6 +550,8 @@ function renderControls() {
   return renderDefense(el);
 }
 
+// Offense: the three plays, then any situational buttons the server allows
+// (game.actions). hold=true is the last-shot play picker, with plays only.
 function renderPlays(el, { hold }) {
   const g = game;
   let key = 1;
@@ -564,6 +608,8 @@ function renderPlays(el, { hold }) {
     ${hold ? '<button class="back" data-back>◀ Back</button>' : ""}`;
 }
 
+// After a play is picked: reveal the matchup, then show 2 and 3 with their
+// chances and boosts. The keys are 2 and 3 so the key matches the points.
 function renderShots(el) {
   const { info, hold, play } = ui;
   const isCatch = play === "catch_and_shoot";
@@ -592,8 +638,17 @@ function renderShots(el) {
     <div class="grid shots">${shots}</div>`;
 }
 
-// The steal: the whole window becomes the court, behind the scoreboard.
-// Pick the player with the ball.
+// ---------------------------------------------------------------------------
+// The steal minigame
+// ---------------------------------------------------------------------------
+
+// The whole window becomes the court, behind the scoreboard. steal.js draws
+// it; this part shows/hides it and lays invisible buttons over the 4 players.
+//
+//   "Go for steal" -> ui steal -> renderSteal (court up, picks placed)
+//   pick a player  -> stealPick -> server decides -> StealScene.reveal plays it
+//                  -> onCall: COOKIES / THREE / AND 1 on court, band, crowd
+//                  -> onDone: leaveSteal, back to the normal panel
 const stage = () => $("steal-stage");
 
 // The part of the window under the scoreboard and above the caption.
@@ -604,6 +659,7 @@ function stealArea() {
   return { top, bottom };
 }
 
+// One transparent button over each player, sized from StealScene's hit boxes.
 function placePicks(boxes) {
   stage().querySelector(".steal-picks").innerHTML = boxes.map((b, i) => `
     <button class="steal-pick" data-steal="${i}" data-key="${i + 1}"
@@ -611,6 +667,7 @@ function placePicks(boxes) {
       aria-label="Jump the ${esc(game.tuning.steal_spots[i])}"><span class="key">${i + 1}</span></button>`).join("");
 }
 
+// Hide the normal layout and bring up the court, ready for a pick.
 function renderSteal(el) {
   el.innerHTML = "";
   scrollTo(0, 0);
@@ -625,6 +682,7 @@ function renderSteal(el) {
   placePicks(boxes);
 }
 
+// Put the page back to normal. Safe to call when the court isn't up.
 function leaveSteal() {
   StealScene.stop();
   document.body.classList.remove("stealing");
@@ -686,6 +744,7 @@ function stealPick(target) {
   });
 }
 
+// Defense: the three defenses, then steal / foul when the server allows them.
 function renderDefense(el) {
   const g = game;
   let key = 1;
@@ -813,6 +872,7 @@ const ShotClock = (() => {
   };
 })();
 
+// The decision clock hit 0 on offense: the server records a turnover.
 function expire() {
   if (!game || game.is_over || !game.user_has_ball) return;
   toast("Shot clock violation! You ran out of time to call it.");
@@ -823,6 +883,8 @@ function expire() {
 // Input
 // ---------------------------------------------------------------------------
 
+// Every button carries data-* attributes saying what it does; this turns them
+// into the right call. Clicks and number keys both end up here.
 function handle(button) {
   const d = button.dataset;
   if (d.summary !== undefined) return openSummary();
@@ -870,10 +932,12 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// Gray out every button while a request is in flight.
 function setDisabled(disabled) {
   document.querySelectorAll("button").forEach((b) => { b.disabled = disabled; });
 }
 
+// A short message at the bottom of the screen (errors, shot clock violations).
 let toastTimer;
 function toast(text) {
   const el = $("toast");
@@ -883,4 +947,5 @@ function toast(text) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
 }
 
+// Kick things off: deal a random game as soon as the page loads.
 newGame("random");

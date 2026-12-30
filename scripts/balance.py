@@ -48,6 +48,7 @@ def random_strategy(game: Game, rng: random.Random) -> None:
 
 
 def fixed(play: PlayType, shot: ShotType, defense: DefenseType):
+    """A strategy that always calls the same play, shot and defense."""
     def strategy(game: Game, rng: random.Random) -> None:
         if game.state.user_has_ball:
             game.play_offense(play, shot)
@@ -105,6 +106,8 @@ STRATEGIES = {
 
 
 def run(strategy, n: int) -> tuple[Counter, dict[int, Counter]]:
+    """Play n games with one strategy. Seeds are fixed, so every strategy faces
+    the exact same n scenarios and runs are repeatable."""
     results, by_diff = Counter(), defaultdict(Counter)
     for seed in range(n):
         scenario = random_scenario(random.Random(seed))

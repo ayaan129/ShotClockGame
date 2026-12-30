@@ -4,7 +4,16 @@ The math layer: turns team data + choices into percentages.
 Every function here is PURE: same inputs -> same output, no randomness.
 That makes them easy to test. Randomness lives in simulation.py.
 
-Build this file FIRST.
+How a make chance is built (see shot_probability and user_shot_probability):
+
+    team's real 2P% or 3P%
+      x matchup multiplier      (how this play type fares vs this defense)
+      + defense adjustment      (only when the CPU shoots: zone / press / prevent)
+      + home court bonus
+      + user boosts             (only when the USER shoots: weakness, good look, clutch 3)
+      -> clamped between 5% and 95% (55% for a boosted user three)
+
+All the tuning knobs are the CAPITALIZED constants at the top of each section.
 """
 
 from enum import Enum
@@ -51,13 +60,10 @@ def matchup_multiplier(offense: Team, defense: Team, play: PlayType) -> float:
       > 1.0 means the offense has the edge on this play
       < 1.0 means the defense has the edge
 
-    TODO:
-      1. Get the offense's PPP for this play and the defense's PPP allowed.
-      2. Compare each to the league average for that play.
-      3. Combine them into one multiplier.
-    Hint: one simple approach is
-        (offense_ppp / league_avg) * (defense_allowed / league_avg)
-    Try it, print results for a few matchups, and see if they look sensible.
+    It compares the offense's points per possession on this play, and the
+    defense's PPP allowed on it, each to the league average, and multiplies
+    the two edges. Example: an offense 5% above average against a defense
+    that allows 3% more than average gives 1.05 * 1.03 = about 1.08.
     """
     league_avg = LEAGUE_AVG_PPP[play]
     offense_edge = offense.offense_ppp[play] / league_avg          # >1 = good offense on this play
@@ -67,9 +73,8 @@ def matchup_multiplier(offense: Team, defense: Team, play: PlayType) -> float:
 
 def matchup_tag(offense: Team, defense: Team, play: PlayType) -> MatchupTag:
     """
-    Turn the multiplier into the simple tag the player sees.
-
-    TODO: pick thresholds, e.g. >= 1.04 -> WEAKNESS, <= 0.96 -> STRENGTH, else EVEN.
+    Turn the multiplier into the simple tag the player sees after picking a play.
+    Cutoffs are WEAKNESS_THRESHOLD and STRENGTH_THRESHOLD above.
     """
     multiplier = matchup_multiplier(offense, defense, play)
     if multiplier >= WEAKNESS_THRESHOLD:
@@ -88,16 +93,16 @@ def shot_probability(
     offense_is_home: bool = False,
 ) -> float:
     """
-    Chance a shot goes in, from 0.0 to 1.0.
+    Chance a shot goes in, from 0.0 to 1.0, before any user boosts.
 
-    TODO:
       1. Start from the team's base 2P% or 3P%.
       2. Multiply by matchup_multiplier().
-      3. If a defense_choice is given (used when the OPPONENT shoots),
-         adjust: ZONE lowers 2s / raises 3s, PREVENT_THREES the opposite,
-         MAN_PRESSURE slightly raises both (more open looks) - turnovers handled elsewhere.
-      4. Add HOME_COURT_BONUS if offense_is_home.
-      5. Clamp the result so it stays between 0.05 and 0.95.
+      3. If a defense_choice is given (only when the CPU shoots against the
+         user's defense), add DEFENSE_ADJUSTMENTS: zone lowers 2s and raises 3s,
+         prevent does the opposite, press raises both a little but forces
+         more turnovers (see turnover_probability).
+      4. Add HOME_COURT_BONUS if the shooting team is at home.
+      5. Clamp between MIN_SHOT_PCT and MAX_SHOT_PCT.
     """
     base = offense.two_pt_pct if shot == ShotType.TWO else offense.three_pt_pct
     p = base * matchup_multiplier(offense, defense, play)
@@ -124,9 +129,8 @@ def catch_and_shoot_probability(shooter: Team, shot: ShotType, shooter_is_home: 
 def turnover_probability(play: PlayType, defense_choice: DefenseType | None = None) -> float:
     """
     Chance the possession ends in a turnover before a shot.
-
-    TODO: give each play type a base rate (iso riskiest, set safest),
-    and raise it when the defense chose MAN_PRESSURE.
+    Each play has a base rate (iso riskiest, set play safest), and the
+    press multiplies it by PRESSURE_TURNOVER_MULTIPLIER.
     """
     p = BASE_TURNOVER_RATE[play]
     if defense_choice == DefenseType.MAN_PRESSURE:
@@ -185,6 +189,7 @@ def user_shot_boosts(
 
 
 def boost_total(boosts: list[Boost]) -> float:
+    """Add up the percentage points a list of boosts is worth."""
     return sum(BOOST_AMOUNTS[b] for b in boosts)
 
 

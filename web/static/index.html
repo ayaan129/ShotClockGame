@@ -6,7 +6,17 @@
   <title>Shot Clock</title>
   <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
+<!--
+  The page skeleton. Almost everything inside is filled in by app.js:
+    #arena        background canvas drawn by arena.js (crowd, stands, court)
+    #steal-stage  the steal minigame court, drawn by steal.js (hidden until used)
+    .rig          the hanging scoreboard: #scoreboard (the cube) + #band (ring band)
+    #controls     the buttons panel (plays, shots, defenses, final result)
+    #summary      the end-of-game play-by-play pop-up
+  The ?v=6 on each file forces browsers to fetch new copies; bump it after changes.
+-->
 <body>
+  <!-- Background art, behind everything -->
   <canvas id="arena" aria-hidden="true"></canvas>
 
   <!-- The steal: the whole window becomes the court, behind the scoreboard -->
@@ -17,6 +27,7 @@
     <p class="steal-caption"><b>WHO HAS THE BALL?</b> <span>Tap the player you think has it · keys 1–4</span></p>
   </div>
 
+  <!-- Logo and the always-available new game buttons -->
   <header class="topbar">
     <h1 class="logo">SHOT<span>CLOCK</span></h1>
     <nav class="topbar-actions">
@@ -39,6 +50,7 @@
     <p class="sr-only" id="band-sr" aria-live="polite"></p>
   </div>
 
+  <!-- The decision panel; app.js renderControls() fills it -->
   <main class="layout">
     <section class="px-box panel" id="controls"></section>
   </main>
@@ -55,7 +67,10 @@
     </div>
   </dialog>
 
+  <!-- Short pop-up messages (errors, shot clock violations) -->
   <div class="toast" id="toast" role="alert" hidden></div>
+
+  <!-- Order matters: app.js uses Arena and StealScene, defined by the first two -->
 
   <script src="/static/arena.js?v=6"></script>
   <script src="/static/steal.js?v=6"></script>

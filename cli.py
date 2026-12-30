@@ -55,11 +55,13 @@ ACTION_LABELS = {
 
 
 def format_clock(seconds: int) -> str:
+    """95 -> '1:35'."""
     mins, secs = divmod(seconds, 60)
     return f"{mins}:{secs:02d}"
 
 
 def show_scoreboard(game: Game) -> None:
+    """One line: score, period, clock and timeouts left."""
     s = game.state
     period = "4th" if s.period == 4 else period_name(s.period)
     print(f"\n{game.scenario.user_team.abbreviation} {s.user_score} - "
@@ -131,7 +133,11 @@ def choose_shot(game: Game, play: PlayType | None) -> ShotType:
 
 
 def take_turn(game: Game) -> str:
-    """One decision from the player. Returns the play-by-play line."""
+    """One decision from the player. Returns the play-by-play line.
+
+    Offense menu: the three plays, then any situational actions (timeout,
+    catch-and-shoot, hold, run out). Defense menu: the three defenses, then
+    steal / foul. Each choice maps to one Game method, just like web/app.py."""
     actions = game.available_situational_actions()
     action_options = [(ACTION_LABELS[a], a) for a in actions]
 
@@ -169,6 +175,7 @@ def take_turn(game: Game) -> str:
 # ---------------------------------------------------------------------------
 
 def describe_scenario(sc: Scenario) -> str:
+    """The opening sentence: who you are, the score, the clock, whose ball."""
     if sc.score_diff < 0:
         score = f"down {-sc.score_diff}"
     elif sc.score_diff > 0:
@@ -188,6 +195,7 @@ def shooting_line(team: Team) -> str:
 
 
 def pick_scenario() -> Scenario:
+    """Read --daily / --seed from the command line and build that scenario."""
     parser = argparse.ArgumentParser(description="Play Shot Clock in the terminal.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--daily", action="store_true", help="today's scenario, the same for everyone")
@@ -202,6 +210,7 @@ def pick_scenario() -> Scenario:
 
 
 def main() -> None:
+    """Set up the game, then loop: scoreboard, one decision, repeat until the buzzer."""
     game = Game(pick_scenario())
     sc = game.scenario
     print("=" * 40)

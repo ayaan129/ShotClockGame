@@ -52,12 +52,13 @@ class MatchupTag(Enum):
 
 @dataclass
 class Team:
-    name: str
-    abbreviation: str
+    name: str                # city name only, e.g. "Boston" (no team nicknames)
+    abbreviation: str        # e.g. "BOS"; used in play-by-play lines
     two_pt_pct: float        # e.g. 0.54
     three_pt_pct: float      # e.g. 0.36
     ft_pct: float            # e.g. 0.78
-    # Points per possession by play type. Hard-coded for now, real NBA data later.
+    # Real points per possession by play type, from engine/data/teams_<season>.json.
+    # Compared to the league average to find each matchup's strengths and weaknesses.
     offense_ppp: dict[PlayType, float] = field(default_factory=dict)
     defense_ppp_allowed: dict[PlayType, float] = field(default_factory=dict)
 
@@ -68,7 +69,8 @@ class Team:
 
 @dataclass
 class Scenario:
-    """The daily setup. Everyone gets the same one each day."""
+    """The starting setup for one game: teams, score, clock and timeouts.
+    Made by scenarios.py (random, or the same for everyone on a given day)."""
     user_team: Team
     opponent: Team
     user_is_home: bool
