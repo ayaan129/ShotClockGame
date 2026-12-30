@@ -73,7 +73,7 @@ function newGame(mode, seed = null) {
   return withBusy(async () => {
     game = await api("/api/games", { method: "POST", body: JSON.stringify({ mode, seed }) });
     revealToken++;
-    StealScene.stop();
+    leaveSteal();
     ui = { mode: "main" };
     entries = [periodEntry(game)];
     message = openingMessage(game);
@@ -592,22 +592,53 @@ function renderShots(el) {
     <div class="grid shots">${shots}</div>`;
 }
 
-// The steal: an on-court view instead of buttons. Pick the player with the ball.
-function renderSteal(el) {
-  el.innerHTML = `
-    <div class="panel-head"><h2>WHO HAS THE BALL? JUMP THE PASS</h2><span class="hint">keys 1–4</span></div>
-    <div class="steal-scene">
-      <canvas class="steal-canvas" role="img"
-        aria-label="You at the top of the key, four ${esc(game.opponent.name)} players on the 3-point line"></canvas>
-      <div class="steal-call" hidden></div>
-    </div>
-    <p class="steal-note">Pick the player with the ball. Right: it's your ball. Wrong: they score.</p>`;
-  const boxes = StealScene.mount(el.querySelector(".steal-canvas"), game);
-  el.querySelector(".steal-scene").insertAdjacentHTML("beforeend", boxes.map((b, i) => `
-    <button class="steal-pick" data-steal="${i}" data-key="${i + 1}"
-      style="left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%"
-      aria-label="Jump the ${esc(game.tuning.steal_spots[i])}"><span class="key">${i + 1}</span></button>`).join(""));
+// The steal: the whole window becomes the court, behind the scoreboard.
+// Pick the player with the ball.
+const stage = () => $("steal-stage");
+
+// The part of the window under the scoreboard and above the caption.
+function stealArea() {
+  const top = $("band").getBoundingClientRect().bottom;
+  const caption = stage().querySelector(".steal-caption");
+  const bottom = innerHeight - (caption.hidden ? 0 : caption.offsetHeight + 16);
+  return { top, bottom };
 }
+
+function placePicks(boxes) {
+  stage().querySelector(".steal-picks").innerHTML = boxes.map((b, i) => `
+    <button class="steal-pick" data-steal="${i}" data-key="${i + 1}"
+      style="left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px"
+      aria-label="Jump the ${esc(game.tuning.steal_spots[i])}"><span class="key">${i + 1}</span></button>`).join("");
+}
+
+function renderSteal(el) {
+  el.innerHTML = "";
+  scrollTo(0, 0);
+  document.body.classList.add("stealing");
+  const st = stage();
+  st.hidden = false;
+  st.querySelector(".steal-call").hidden = true;
+  st.querySelector(".steal-caption").hidden = false;
+  st.querySelector(".steal-canvas").setAttribute("aria-label",
+    `You at the free-throw circle, four ${game.opponent.name} players on the 3-point line`);
+  const { boxes } = StealScene.mount(st.querySelector(".steal-canvas"), game, stealArea());
+  placePicks(boxes);
+}
+
+function leaveSteal() {
+  StealScene.stop();
+  document.body.classList.remove("stealing");
+  const st = stage();
+  st.hidden = true;
+  st.querySelector(".steal-picks").innerHTML = "";
+}
+
+// Resizing redraws the court and moves the click areas with the players.
+addEventListener("resize", () => {
+  if (stage().hidden) return;
+  const { boxes } = StealScene.layout(stealArea());
+  if (ui.mode === "steal") placePicks(boxes);
+});
 
 // Send the guess, then play it out on the court before moving on.
 let revealToken = 0;   // bumped by each reveal and each new game, so a stale one stops
@@ -619,22 +650,21 @@ function stealPick(target) {
     game = after;
     ui = { mode: "stealReveal" };
     recordNewLines(before, after);
-    const el = $("controls");
-    el.querySelectorAll(".steal-pick").forEach((b) => b.remove());
-    const st = after.last_steal;
-    StealScene.reveal(st,
+    const st = stage();
+    st.querySelector(".steal-picks").innerHTML = "";
+    st.querySelector(".steal-caption").hidden = true;
+    const outcome = after.last_steal;
+    StealScene.reveal(outcome,
       () => {   // the call: jumbotron, crowd, band, and the call on the court
         if (token !== revealToken) return;
-        message = stealCall(st);
+        message = stealCall(outcome);
         react(before, after);
         renderJumbotron(before);
-        const call = el.querySelector(".steal-call");
-        if (call) {
-          call.textContent = message.text;
-          call.className = `steal-call ${message.tone}`;
-          call.hidden = false;
-        }
-        if (st.kind === "steal") {
+        const call = st.querySelector(".steal-call");
+        call.textContent = message.text;
+        call.className = `steal-call ${message.tone}`;
+        call.hidden = false;
+        if (outcome.kind === "steal") {
           Band.show({ text: after.log.at(-1), tag: "STEAL", tone: "good" }, branding(after));
         } else {
           Band.show({ text: "You reach I teach", tag: bandTag(before, after), tone: "bad" }, branding(after));
@@ -642,6 +672,7 @@ function stealPick(target) {
       },
       () => {   // done: back to the game
         if (token !== revealToken) return;
+        leaveSteal();
         ui = { mode: "main" };
         if (after.is_over) {
           message = describeMoment(before, after);
@@ -831,7 +862,8 @@ document.addEventListener("keydown", (e) => {
     ui = { mode: "main" };
     return renderControls();
   }
-  const button = $("controls").querySelector(`[data-key="${CSS.escape(e.key)}"]`);
+  const scope = stage().hidden ? $("controls") : stage();
+  const button = scope.querySelector(`[data-key="${CSS.escape(e.key)}"]`);
   if (button) {
     e.preventDefault();
     handle(button);

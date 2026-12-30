@@ -601,17 +601,26 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 }
 .back:hover { color: var(--text); }
 
-/* ---------- Steal: the on-court view ---------- */
+/* ---------- Steal: the whole window becomes the court ---------- */
 
-.steal-scene { position: relative; margin: 0 auto; max-width: min(100%, 62vh * 1.6, 760px); }
+.steal-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;            /* over the arena, under the scoreboard (later in the page) */
+  overflow: hidden;
+}
+.steal-stage[hidden] { display: none; }
 .steal-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
   display: block;
-  width: 100%;
-  aspect-ratio: 320 / 200;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  box-shadow: 0 0 0 4px var(--ink);
 }
+body.stealing { overflow: hidden; }
+body.stealing .layout { display: none; }
+
 .steal-pick {
   position: absolute;
   padding: 0;
@@ -619,28 +628,61 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   cursor: crosshair;
 }
 .steal-pick:hover:not(:disabled), .steal-pick:focus-visible {
-  outline: 3px dashed var(--amber);
+  outline: 4px dashed var(--amber);
   outline-offset: 0;
   background: rgba(255, 176, 0, 0.12);
 }
-.steal-pick .key { top: auto; bottom: 100%; right: auto; left: 50%; transform: translateX(-50%); color: var(--amber); }
+.steal-pick .key {
+  top: auto; bottom: 100%; right: auto; left: 50%;
+  transform: translate(-50%, -4px);
+  color: var(--amber);
+  background: rgba(7, 9, 13, 0.85);
+  padding: 4px 5px 3px;
+}
 .steal-call {
   position: absolute;
   left: 50%;
-  top: 6%;
+  bottom: 16px;
   transform: translateX(-50%);
   font-family: var(--pixel);
-  font-size: clamp(22px, 6vw, 44px);
+  font-size: clamp(26px, 7vw, 56px);
   letter-spacing: 2px;
-  padding: 10px 16px 8px;
+  padding: 12px 18px 10px;
   background: rgba(5, 6, 8, 0.82);
+  box-shadow: 0 0 0 4px var(--ink);
   text-shadow: 4px 4px 0 var(--ink);
+  white-space: nowrap;
   pointer-events: none;
   animation: pop 0.45s steps(3);
 }
 .steal-call.good { color: var(--good); }
 .steal-call.bad { color: var(--bad); }
-.steal-note { color: var(--muted); margin: 12px 4px 0; text-align: center; }
+.steal-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 10px 16px 8px;
+  text-align: center;
+  color: var(--muted);
+  background: rgba(7, 9, 13, 0.85);
+  box-shadow: 0 0 0 4px var(--ink);
+}
+.steal-caption b {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--pixel);
+  font-weight: normal;
+  font-size: 13px;
+  color: var(--amber);
+}
+@media (max-width: 600px) {
+  .steal-caption { font-size: 17px; padding: 8px 10px 6px; }
+  .steal-caption b { font-size: 10px; }
+}
 
 /* ---------- End of game ---------- */
 
