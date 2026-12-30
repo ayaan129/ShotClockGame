@@ -164,3 +164,18 @@ def test_violation_over_http():
 def test_page_files_are_never_stale():
     for path in ("/", "/static/style.css", "/static/app.js"):
         assert client.get(path).headers["cache-control"] == "no-cache"
+
+
+def test_offense_seconds_used_over_http(monkeypatch):
+    from engine import game as game_module
+    from web.app import sessions
+    monkeypatch.setattr(game_module, "CPU_FOUL_RATE", 0)
+    g = new_game(seed=7)
+    s = sessions[g["id"]].game.state
+    s.user_has_ball, s.seconds_left = True, 100
+    res = client.post(f"/api/games/{g['id']}/actions",
+                      json={"type": "offense", "play": "isolation", "shot": 2, "seconds_used": 9})
+    assert res.status_code == 200 and res.json()["seconds_left"] == 91
+    bad = client.post(f"/api/games/{g['id']}/actions",
+                      json={"type": "offense", "play": "isolation", "shot": 2, "seconds_used": 30})
+    assert bad.status_code == 422

@@ -504,7 +504,7 @@ function renderPlays(el, { hold }) {
   const plays = g.plays.map((p) => choice({
     key: key++,
     title: p.name,
-    sub: `${p.seconds[0]}–${p.seconds[1]}s · ${pct(p.turnover_risk)} turnover risk`,
+    sub: `${pct(p.turnover_risk)} turnover risk`,
     data: { play: p.id, hold: hold ? "1" : "" },
   })).join("");
 
@@ -514,7 +514,7 @@ function renderPlays(el, { hold }) {
     if (g.actions.includes("catch_and_shoot")) {
       specials += choice({
         key: key++, special: true, title: "🎯 Catch & shoot",
-        sub: `${t.catch_and_shoot_seconds[0]}–${t.catch_and_shoot_seconds[1]}s · ${pct(t.catch_and_shoot_turnover_risk)} turnover risk · wide-open look`,
+        sub: `${pct(t.catch_and_shoot_turnover_risk)} turnover risk · wide-open look`,
         data: { play: "catch_and_shoot" },
       });
     }
@@ -641,11 +641,14 @@ function openSummary() {
 
 // Offense only: starts fresh after every action while you have the ball, and
 // running out is a shot clock violation (a turnover). On defense it sits dark.
+// The game clock drains along with it, and your play uses exactly the time you
+// took. Like a real shot clock, it never runs longer than the game clock.
 // It pauses while the tab is hidden and while a request is on its way.
 const SHOT_CLOCK_SECONDS = 24;
 const ShotClock = (() => {
   let deadline = null;     // performance.now() when time is up; null when stopped
   let paused = null;       // seconds left, while the tab is hidden
+  let length = SHOT_CLOCK_SECONDS;   // this possession's clock: 24, or less near the end
 
   const left = () => (deadline === null ? null : Math.max(0, (deadline - performance.now()) / 1000));
 
@@ -654,7 +657,13 @@ const ShotClock = (() => {
     const idle = t === null;
     const text = idle ? "--" : t > 5 ? String(Math.ceil(t)) : t.toFixed(1);
     // the ring drains in tenth-of-a-second steps, like an LED clock
-    const share = idle ? 0 : Math.ceil(t * 10) / (SHOT_CLOCK_SECONDS * 10);
+    const share = idle ? 0 : Math.ceil(t * 10) / (length * 10);
+    // the game clock runs down with you while you decide
+    const gameClock = document.querySelector(".bug .clock");
+    if (gameClock && game && !idle) {
+      const used = length - t;
+      gameClock.textContent = clock(Math.max(0, game.seconds_left - Math.floor(used)));
+    }
     for (const el of document.querySelectorAll(".shotclock")) {
       el.classList.toggle("idle", idle);
       el.classList.toggle("low", !idle && t <= 5);
@@ -687,8 +696,15 @@ const ShotClock = (() => {
     reset() {
       paused = null;
       const onOffense = game && !game.is_over && game.user_has_ball;
-      deadline = onOffense ? performance.now() + SHOT_CLOCK_SECONDS * 1000 : null;
+      length = onOffense ? Math.min(SHOT_CLOCK_SECONDS, game.seconds_left) : SHOT_CLOCK_SECONDS;
+      deadline = onOffense ? performance.now() + length * 1000 : null;
       draw();
+    },
+    // Whole seconds taken so far this possession (at least 1): what the play costs.
+    secondsUsed() {
+      const t = paused ?? left();
+      if (t === null) return undefined;
+      return Math.max(1, Math.min(length, Math.ceil(length - t)));
     },
   };
 })();
@@ -716,8 +732,10 @@ function handle(button) {
   if (d.play) return pickPlay(d.play, d.hold === "1");
   if (d.shot) {
     const shot = Number(d.shot);
-    if (ui.play === "catch_and_shoot") return act({ type: "catch_and_shoot", shot });
-    return act({ type: ui.hold ? "hold" : "offense", play: ui.play, shot });
+    const seconds_used = ShotClock.secondsUsed();
+    if (ui.play === "catch_and_shoot") return act({ type: "catch_and_shoot", shot, seconds_used });
+    if (ui.hold) return act({ type: "hold", play: ui.play, shot });   // holding runs the whole clock
+    return act({ type: "offense", play: ui.play, shot, seconds_used });
   }
 }
 

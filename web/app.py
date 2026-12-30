@@ -18,7 +18,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from engine import probability, scenarios, simulation
 from engine.game import Game, period_name
@@ -83,6 +83,9 @@ class ActionRequest(BaseModel):
     play: PlayType | None = None
     shot: ShotType | None = None
     defense: DefenseType | None = None
+    # Offense: how long the player took on the 24-second shot clock. The game
+    # clock runs off exactly that. Without it, the play's simulated length is used.
+    seconds_used: int | None = Field(None, ge=1, le=24)
 
 
 # ---------------------------------------------------------------------------
@@ -236,13 +239,13 @@ def take_action(game_id: str, action: ActionRequest) -> dict:
     try:
         match action.type:
             case "offense":
-                game.play_offense(_needs(action.play, "play"), _needs(action.shot, "shot"))
+                game.play_offense(_needs(action.play, "play"), _needs(action.shot, "shot"), action.seconds_used)
             case "defense":
                 game.play_defense(_needs(action.defense, "defense"))
             case "timeout":
                 game.use_timeout()
             case "catch_and_shoot":
-                game.catch_and_shoot(_needs(action.shot, "shot"))
+                game.catch_and_shoot(_needs(action.shot, "shot"), action.seconds_used)
             case "hold":
                 game.hold_for_last_shot(_needs(action.play, "play"), _needs(action.shot, "shot"))
             case "foul":

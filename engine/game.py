@@ -84,11 +84,15 @@ class Game:
 
     # -- Player actions ----------------------------------------------------
 
-    def play_offense(self, play: PlayType, shot: ShotType) -> str:
-        """The user runs a play and takes a shot."""
+    def play_offense(self, play: PlayType, shot: ShotType, seconds_used: int | None = None) -> str:
+        """The user runs a play and takes a shot.
+
+        seconds_used: how long the player actually took on the shot clock; the
+        game clock runs off exactly that. None (the terminal version) uses the
+        play's simulated length instead."""
         self._require(user_has_ball=True)
         if self._cpu_fouls():
-            return self._fouled()
+            return self._fouled(seconds_used)
         result = simulation.resolve_user_possession(
             self.scenario.user_team,
             self.scenario.opponent,
@@ -98,18 +102,20 @@ class Game:
             self.rng,
             shot_bonus=probability.boost_total(self.shot_boosts(play, shot)),
         )
+        self._use_real_time(result, seconds_used)
         self.state.user_score += result.points
         return self._finish_possession(result)
 
-    def catch_and_shoot(self, shot: ShotType) -> str:
+    def catch_and_shoot(self, shot: ShotType, seconds_used: int | None = None) -> str:
         """The inbounds play after a timeout: a quick shot that saves clock."""
         self._require_action(SituationalAction.CATCH_AND_SHOOT)
         if self._cpu_fouls():
-            return self._fouled()
+            return self._fouled(seconds_used)
         result = simulation.resolve_catch_and_shoot(
             self.scenario.user_team, shot, self.scenario.user_is_home, self.rng,
             shot_bonus=probability.boost_total(self.shot_boosts(None, shot)),
         )
+        self._use_real_time(result, seconds_used)
         self.state.user_score += result.points
         return self._finish_possession(result)
 
@@ -209,9 +215,16 @@ class Game:
     def _cpu_fouls(self) -> bool:
         return self.cpu_may_foul() and self.rng.random() < CPU_FOUL_RATE
 
-    def _fouled(self) -> str:
+    @staticmethod
+    def _use_real_time(result: PossessionResult, seconds_used: int | None) -> None:
+        """Run off the time the player really took, kept within one shot clock."""
+        if seconds_used is not None:
+            result.seconds_used = max(1, min(SHOT_CLOCK, seconds_used))
+
+    def _fouled(self, seconds_used: int | None = None) -> str:
         """The CPU fouls before your play: you shoot free throws, then it gets the ball."""
         result = simulation.resolve_free_throws(self.scenario.user_team, FOUL_FREE_THROWS, self.rng)
+        self._use_real_time(result, seconds_used)
         result.description = (f"{self.scenario.opponent.abbreviation} fouls on purpose! "
                               f"{result.description}")
         self.state.user_score += result.points

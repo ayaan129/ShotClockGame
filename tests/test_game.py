@@ -269,3 +269,34 @@ def test_shot_clock_violation_late_runs_out_the_game_clock():
 def test_shot_clock_violation_only_on_offense():
     with pytest.raises(ValueError):
         make_game(has_ball=False).shot_clock_violation()
+
+
+def test_offense_runs_off_the_real_decision_time(monkeypatch):
+    monkeypatch.setattr(game_module, "CPU_FOUL_RATE", 0)
+    for seconds in (1, 7, 24):
+        g = make_game(-4, 134)
+        g.play_offense(PlayType.ISOLATION, ShotType.TWO, seconds_used=seconds)
+        assert g.state.seconds_left == 134 - seconds
+
+
+def test_real_time_is_kept_within_one_shot_clock():
+    g = make_game(-4, 134)
+    g.play_offense(PlayType.RUN_A_SET, ShotType.TWO, seconds_used=99)
+    assert g.state.seconds_left == 134 - game_module.SHOT_CLOCK
+
+
+def test_catch_and_shoot_and_cpu_fouls_use_real_time_too(monkeypatch):
+    g = make_game(-4, 134)
+    g.use_timeout()
+    g.catch_and_shoot(ShotType.THREE, seconds_used=3)
+    assert g.state.seconds_left == 131
+    monkeypatch.setattr(game_module, "CPU_FOUL_RATE", 1)
+    g = make_game(3, 20)
+    line = g.play_offense(PlayType.ISOLATION, ShotType.TWO, seconds_used=5)
+    assert "fouls on purpose" in line and g.state.seconds_left == 15
+
+
+def test_defense_time_is_still_simulated():
+    g = make_game(-4, 134, has_ball=False)
+    g.play_defense(DefenseType.ZONE)
+    assert 0 < 134 - g.state.seconds_left <= 24
