@@ -379,6 +379,9 @@ const Arena = (() => {
   if (!reduceMotion) requestAnimationFrame(loop);
 
   return {
+    // The first art-pixel row of hardwood (under the far apron and sideline), for
+    // scenes that swap in their own floor and want to meet the stands seamlessly.
+    floorRow: () => floorTop(),
     setTeams(homeColors, awayColors) {
       home = homeColors;
       away = awayColors;
