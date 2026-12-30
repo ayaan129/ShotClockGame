@@ -14,6 +14,7 @@ from engine.models import (
     PlayType,
     PossessionResult,
     ShotType,
+    StealOutcome,
     Team,
 )
 from engine import probability
@@ -43,7 +44,10 @@ LATE_GAME_SECONDS = 30      # when trailing by 3+ inside this, it only shoots 3s
 FREE_THROW_SECONDS = (2, 3)
 CATCH_AND_SHOOT_SECONDS = (2, 4)
 STEAL_SECONDS = (2, 5)
-STEAL_MISS_POINTS = 2       # a beaten gamble leaves an uncontested layup
+# The four players on the 3-point arc when you go for the steal, left to right
+# as seen from behind the basket. One of them has the ball.
+STEAL_SPOTS = ("left wing", "left slot", "right slot", "right wing")
+STEAL_AND_ONE_SHARE = 0.5   # a wrong guess: half the time a drive and the foul, else a three
 
 
 def seconds_for_play(play: PlayType, rng: random.Random) -> int:
@@ -199,19 +203,35 @@ def resolve_opponent_possession(
 
 
 def resolve_steal_attempt(
-    opponent: Team, user_team: Team, rng: random.Random
-) -> PossessionResult:
+    opponent: Team, user_team: Team, picked: int, rng: random.Random
+) -> tuple[PossessionResult, StealOutcome]:
     """
-    The user gambles for a steal on the opponent's possession.
-    Success: a turnover, the user gets the ball. Miss: the opponent scores for sure.
+    The user jumps one of the four players on the arc. One of them, chosen at
+    random, has the ball. Right guess: a steal, the user's ball. Wrong guess:
+    the opponent scores, either a three or a drive for two and the foul (one
+    free throw at their FT%).
     """
+    if picked not in range(len(STEAL_SPOTS)):
+        raise ValueError(f"Pick a player from 1 to {len(STEAL_SPOTS)}.")
     seconds = rng.randint(*STEAL_SECONDS)
-    label = f"{user_team.abbreviation} gambles for the steal..."
-    if rng.random() < probability.STEAL_SUCCESS_RATE:
-        return PossessionResult(0, seconds, f"{label} GOT IT! Turnover.", turnover=True)
-    return PossessionResult(
-        STEAL_MISS_POINTS, seconds,
-        f"{label} beaten! {opponent.abbreviation} uncontested layup. (+{STEAL_MISS_POINTS})",
+    handler = rng.randrange(len(STEAL_SPOTS))
+    you, them = user_team.abbreviation, opponent.abbreviation
+    if picked == handler:
+        return (
+            PossessionResult(0, seconds, f"{you} jumps the {STEAL_SPOTS[picked]} and takes it. Steal!",
+                             turnover=True),
+            StealOutcome(picked, handler, "steal"),
+        )
+    beaten = f"{you} jumps the {STEAL_SPOTS[picked]}, but the ball is on the {STEAL_SPOTS[handler]}."
+    if rng.random() < STEAL_AND_ONE_SHARE:
+        made = rng.random() < opponent.ft_pct
+        points = 2 + made
+        line = (f"{beaten} {them} drives for 2 and the foul! "
+                f"Free throw {'good' if made else 'no good'}. (+{points})")
+        return PossessionResult(points, seconds, line), StealOutcome(picked, handler, "and_one", made)
+    return (
+        PossessionResult(3, seconds, f"{beaten} {them} knocks down the three! (+3)"),
+        StealOutcome(picked, handler, "three"),
     )
 
 

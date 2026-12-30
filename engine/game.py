@@ -15,6 +15,7 @@ from engine.models import (
     Scenario,
     ShotType,
     SituationalAction,
+    StealOutcome,
 )
 from engine import probability, simulation
 
@@ -42,6 +43,7 @@ class Game:
             user_timeouts=scenario.user_timeouts,
             user_has_ball=scenario.user_has_ball,
         )
+        self.last_steal: StealOutcome | None = None   # set by go_for_steal, cleared by the next play
 
     # -- What can the player do right now? ---------------------------------
 
@@ -174,14 +176,17 @@ class Game:
         )
         return self._finish_possession(result)
 
-    def go_for_steal(self) -> str:
-        """Gamble on defense: a steal gets the ball back, a miss gives up a sure score."""
+    def go_for_steal(self, picked: int) -> str:
+        """Guess which of the four players on the arc has the ball (0-3, left to
+        right from behind the basket). Right: the user's ball. Wrong: they score."""
         self._require_action(SituationalAction.GO_FOR_STEAL)
-        result = simulation.resolve_steal_attempt(
-            self.scenario.opponent, self.scenario.user_team, self.rng
+        result, outcome = simulation.resolve_steal_attempt(
+            self.scenario.opponent, self.scenario.user_team, picked, self.rng
         )
         self.state.opp_score += result.points
-        return self._finish_possession(result)
+        line = self._finish_possession(result)
+        self.last_steal = outcome
+        return line
 
     def foul(self) -> str:
         """Opponent shoots free throws, then the user gets the ball."""
@@ -232,6 +237,7 @@ class Game:
 
     def _finish_possession(self, result: PossessionResult) -> str:
         """Shared bookkeeping after any possession: clock, ball, log, buzzer."""
+        self.last_steal = None
         self.state.seconds_left = max(0, self.state.seconds_left - result.seconds_used)
         self.state.user_has_ball = not self.state.user_has_ball
         self.state.inbounds_play_pending = False   # used or passed up, it's gone

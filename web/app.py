@@ -83,6 +83,7 @@ class ActionRequest(BaseModel):
     play: PlayType | None = None
     shot: ShotType | None = None
     defense: DefenseType | None = None
+    target: int | None = Field(None, ge=0, le=3)   # steal: which player on the arc, 0-3
     # Offense: how long the player took on the 24-second shot clock. The game
     # clock runs off exactly that. Without it, the play's simulated length is used.
     seconds_used: int | None = Field(None, ge=1, le=24)
@@ -117,6 +118,7 @@ TUNING = {
     "catch_and_shoot_seconds": list(simulation.CATCH_AND_SHOOT_SECONDS),
     "catch_and_shoot_turnover_risk": probability.CATCH_AND_SHOOT_TURNOVER_RATE,
     "steal_success_rate": probability.STEAL_SUCCESS_RATE,
+    "steal_spots": list(simulation.STEAL_SPOTS),
 }
 
 
@@ -141,6 +143,11 @@ def game_view(game_id: str, session: Session) -> dict:
         "inbounds_play_pending": s.inbounds_play_pending,
         "actions": [a.value for a in game.available_situational_actions()],
         "cpu_may_foul": game.cpu_may_foul(),
+        "last_steal": (
+            {"picked": game.last_steal.picked, "ball_handler": game.last_steal.ball_handler,
+             "kind": game.last_steal.kind, "free_throw_made": game.last_steal.free_throw_made}
+            if game.last_steal else None
+        ),
         "plays": PLAYS,
         "tuning": TUNING,
         "log": s.play_log,
@@ -251,7 +258,7 @@ def take_action(game_id: str, action: ActionRequest) -> dict:
             case "foul":
                 game.foul()
             case "steal":
-                game.go_for_steal()
+                game.go_for_steal(_needs(action.target, "player to steal from"))
             case "run_out":
                 game.run_out_clock()
             case "violation":

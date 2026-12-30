@@ -179,3 +179,16 @@ def test_offense_seconds_used_over_http(monkeypatch):
     bad = client.post(f"/api/games/{g['id']}/actions",
                       json={"type": "offense", "play": "isolation", "shot": 2, "seconds_used": 30})
     assert bad.status_code == 422
+
+
+def test_steal_over_http_reports_what_happened():
+    from web.app import sessions
+    g = new_game(seed=7)
+    s = sessions[g["id"]].game.state
+    s.user_has_ball, s.seconds_left = False, 100
+    missing = client.post(f"/api/games/{g['id']}/actions", json={"type": "steal"})
+    assert missing.status_code == 400
+    res = client.post(f"/api/games/{g['id']}/actions", json={"type": "steal", "target": 2}).json()
+    st = res["last_steal"]
+    assert st["picked"] == 2 and st["kind"] in ("steal", "three", "and_one")
+    assert res["tuning"]["steal_spots"] == ["left wing", "left slot", "right slot", "right wing"]

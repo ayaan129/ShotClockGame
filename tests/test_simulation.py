@@ -99,8 +99,10 @@ def test_catch_and_shoot_is_quick():
         assert r.points in (0, 3)
 
 
-def test_steal_success_rate_is_close_to_the_odds():
+def test_steal_success_rate_is_one_in_four():
     rng = random.Random(42)
-    steals = sum(simulation.resolve_steal_attempt(LOS_ANGELES, HOUSTON, rng).turnover for _ in range(TRIALS))
+    steals = sum(simulation.resolve_steal_attempt(LOS_ANGELES, HOUSTON, rng.randrange(4), rng)[0].turnover
+                 for _ in range(TRIALS))
     from engine.probability import STEAL_SUCCESS_RATE
+    assert STEAL_SUCCESS_RATE == 0.25
     assert abs(steals / TRIALS - STEAL_SUCCESS_RATE) < 0.03

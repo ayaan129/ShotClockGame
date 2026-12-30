@@ -72,6 +72,8 @@ async function withBusy(fn) {
 function newGame(mode, seed = null) {
   return withBusy(async () => {
     game = await api("/api/games", { method: "POST", body: JSON.stringify({ mode, seed }) });
+    revealToken++;
+    StealScene.stop();
     ui = { mode: "main" };
     entries = [periodEntry(game)];
     message = openingMessage(game);
@@ -162,6 +164,7 @@ function describeMoment(before, after) {
     return { text: `FINAL · ${after.result === "WIN" ? "YOU WIN!" : after.result === "LOSS" ? "YOU LOSE" : "TIE GAME"}`,
              tone: after.result === "WIN" ? "good" : after.result === "LOSS" ? "bad" : "neutral" };
   }
+  if (after.last_steal) return stealCall(after.last_steal);
   const line = after.log[after.log.length - 1] || "";
   const userPts = after.user_score - before.user_score;
   const oppPts = after.opp_score - before.opp_score;
@@ -175,12 +178,17 @@ function describeMoment(before, after) {
     const bad = wasOffense ? made === 0 : made === 2;
     return { text: `${wasOffense ? "FOULED · " : ""}FREE THROWS ${made}/2`, tone: good ? "good" : bad ? "bad" : "neutral" };
   }
-  if (/steal/i.test(line)) return /GOT IT/.test(line) ? { text: "STOLEN!", tone: "good" } : { text: "BEATEN!", tone: "bad" };
   if (userPts === 3) return { text: "FROM DOWNTOWN!", tone: "good" };
   if (userPts > 0) return { text: "BUCKET!", tone: "good" };
   if (oppPts > 0) return { text: `${after.opponent.abbreviation} SCORES`, tone: "bad" };
   if (/turnover/i.test(line)) return wasOffense ? { text: "TURNOVER", tone: "bad" } : { text: "TAKEAWAY!", tone: "good" };
   return wasOffense ? { text: "NO GOOD", tone: "bad" } : { text: "DEFENSE!", tone: "good" };
+}
+
+// The big call after a steal attempt.
+function stealCall(st) {
+  if (st.kind === "steal") return { text: "COOKIES", tone: "good" };
+  return st.kind === "three" ? { text: "THREE", tone: "bad" } : { text: "AND 1", tone: "bad" };
 }
 
 // Readable text on any team color.
@@ -473,6 +481,7 @@ function choice({ key, title, sub = "", big = "", extra = "", special = false, d
 function renderControls() {
   const g = game;
   const el = $("controls");
+  if (ui.mode === "stealReveal") return;   // the court scene is playing out; leave it be
 
   if (g.is_over) {
     const margin = Math.abs(g.user_score - g.opp_score);
@@ -492,6 +501,7 @@ function renderControls() {
     return;
   }
 
+  if (ui.mode === "steal") return renderSteal(el);
   if (ui.mode === "shots") return renderShots(el);
   if (ui.mode === "holdPlay") return renderPlays(el, { hold: true });
   if (g.user_has_ball) return renderPlays(el, { hold: false });
@@ -582,6 +592,69 @@ function renderShots(el) {
     <div class="grid shots">${shots}</div>`;
 }
 
+// The steal: an on-court view instead of buttons. Pick the player with the ball.
+function renderSteal(el) {
+  el.innerHTML = `
+    <div class="panel-head"><h2>WHO HAS THE BALL? JUMP THE PASS</h2><span class="hint">keys 1–4</span></div>
+    <div class="steal-scene">
+      <canvas class="steal-canvas" role="img"
+        aria-label="You at the top of the key, four ${esc(game.opponent.name)} players on the 3-point line"></canvas>
+      <div class="steal-call" hidden></div>
+    </div>
+    <p class="steal-note">Pick the player with the ball. Right: it's your ball. Wrong: they score.</p>`;
+  const boxes = StealScene.mount(el.querySelector(".steal-canvas"), game);
+  el.querySelector(".steal-scene").insertAdjacentHTML("beforeend", boxes.map((b, i) => `
+    <button class="steal-pick" data-steal="${i}" data-key="${i + 1}"
+      style="left:${b.left}%;top:${b.top}%;width:${b.width}%;height:${b.height}%"
+      aria-label="Jump the ${esc(game.tuning.steal_spots[i])}"><span class="key">${i + 1}</span></button>`).join(""));
+}
+
+// Send the guess, then play it out on the court before moving on.
+let revealToken = 0;   // bumped by each reveal and each new game, so a stale one stops
+function stealPick(target) {
+  return withBusy(async () => {
+    const before = game;
+    const after = await api(`/api/games/${game.id}/actions`, { method: "POST", body: JSON.stringify({ type: "steal", target }) });
+    const token = ++revealToken;
+    game = after;
+    ui = { mode: "stealReveal" };
+    recordNewLines(before, after);
+    const el = $("controls");
+    el.querySelectorAll(".steal-pick").forEach((b) => b.remove());
+    const st = after.last_steal;
+    StealScene.reveal(st,
+      () => {   // the call: jumbotron, crowd, band, and the call on the court
+        if (token !== revealToken) return;
+        message = stealCall(st);
+        react(before, after);
+        renderJumbotron(before);
+        const call = el.querySelector(".steal-call");
+        if (call) {
+          call.textContent = message.text;
+          call.className = `steal-call ${message.tone}`;
+          call.hidden = false;
+        }
+        if (st.kind === "steal") {
+          Band.show({ text: after.log.at(-1), tag: "STEAL", tone: "good" }, branding(after));
+        } else {
+          Band.show({ text: "You reach I teach", tag: bandTag(before, after), tone: "bad" }, branding(after));
+        }
+      },
+      () => {   // done: back to the game
+        if (token !== revealToken) return;
+        ui = { mode: "main" };
+        if (after.is_over) {
+          message = describeMoment(before, after);
+          renderJumbotron(null);
+          const final = finalBand(after);
+          Band.show(final, final);
+        }
+        renderControls();
+        ShotClock.reset();
+      });
+  });
+}
+
 function renderDefense(el) {
   const g = game;
   let key = 1;
@@ -593,8 +666,8 @@ function renderDefense(el) {
   if (g.actions.includes("go_for_steal")) {
     specials += choice({
       key: key++, special: true, title: "🎲 Go for steal",
-      sub: `${pct(g.tuning.steal_success_rate)} chance to get the ball back; miss and they get an easy layup`,
-      data: { act: "steal" },
+      sub: `Guess which of the 4 on the arc has the ball (${pct(g.tuning.steal_success_rate)}). Guess wrong and they score`,
+      data: { mode: "steal" },
     });
   }
   if (g.actions.includes("foul")) {
@@ -727,6 +800,8 @@ function handle(button) {
   if (d.replay) return newGame("random", Number(d.replay));
   if (d.back !== undefined) { ui = { mode: "main" }; return renderControls(); }
   if (d.mode === "holdPlay") { ui = { mode: "holdPlay" }; return renderControls(); }
+  if (d.mode === "steal") { ui = { mode: "steal" }; return renderControls(); }
+  if (d.steal !== undefined) return stealPick(Number(d.steal));
   if (d.act) return act({ type: d.act });
   if (d.defense) return act({ type: "defense", defense: d.defense });
   if (d.play) return pickPlay(d.play, d.hold === "1");

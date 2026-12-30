@@ -35,7 +35,7 @@ class SituationalAction(Enum):
     FOUL = "foul"
     HOLD_FOR_LAST_SHOT = "hold_for_last_shot"
     CATCH_AND_SHOOT = "catch_and_shoot"   # only right after a timeout
-    GO_FOR_STEAL = "go_for_steal"         # on defense: win the ball back or give up a layup
+    GO_FOR_STEAL = "go_for_steal"         # on defense: guess who has the ball, or give up a score
     RUN_OUT_CLOCK = "run_out_clock"       # ahead, inside the shot clock: dribble it out
 
 
@@ -103,3 +103,19 @@ class PossessionResult:
     seconds_used: int
     description: str
     turnover: bool = False
+
+
+@dataclass
+class StealOutcome:
+    """What happened on a steal attempt, so a front end can replay it.
+
+    Spots are numbered 0-3 left to right as seen from behind the basket
+    (see simulation.STEAL_SPOTS). kind: "steal", "three" or "and_one"."""
+    picked: int
+    ball_handler: int
+    kind: str
+    free_throw_made: bool = False
+
+    @property
+    def success(self) -> bool:
+        return self.kind == "steal"

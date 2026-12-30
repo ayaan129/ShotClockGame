@@ -45,8 +45,8 @@ ACTION_LABELS = {
         f"{probability.CATCH_AND_SHOOT_TURNOVER_RATE:.0%} turnover risk   wide-open look, saves clock"
     ),
     SituationalAction.GO_FOR_STEAL: (
-        f"🎲 Go for the steal  {probability.STEAL_SUCCESS_RATE:.0%} chance to get the ball back; "
-        f"miss and they get an easy layup"
+        f"🎲 Go for the steal  guess which of the 4 on the arc has the ball "
+        f"({probability.STEAL_SUCCESS_RATE:.0%}); guess wrong and they score"
     ),
     SituationalAction.FOUL: "✋ Foul            they shoot 2 free throws, then you get the ball",
     SituationalAction.HOLD_FOR_LAST_SHOT: "⏳ Hold for the last shot   run the clock out, shoot at the buzzer",
@@ -159,7 +159,8 @@ def take_turn(game: Game) -> str:
     if choice == SituationalAction.FOUL:
         return game.foul()
     if choice == SituationalAction.GO_FOR_STEAL:
-        return game.go_for_steal()
+        spots = [(f"Jump the {spot}", i) for i, spot in enumerate(simulation.STEAL_SPOTS)]
+        return game.go_for_steal(choose("Who has the ball?", spots))
     return game.play_defense(choice)
 
 

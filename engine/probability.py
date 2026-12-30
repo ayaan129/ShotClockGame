@@ -38,8 +38,9 @@ PRESSURE_TURNOVER_MULTIPLIER = 1.5
 CATCH_AND_SHOOT_TURNOVER_RATE = 0.05   # a stolen inbounds pass
 CATCH_AND_SHOOT_BONUS = 0.05           # a drawn-up look off a timeout is wide open
 
-# Going for the steal: it works this often; otherwise they get an easy layup.
-STEAL_SUCCESS_RATE = 0.35
+# Going for the steal: you guess which of the four players on the arc has the
+# ball, so it works 1 time in 4. Guess wrong and they score.
+STEAL_SUCCESS_RATE = 0.25
 
 
 def matchup_multiplier(offense: Team, defense: Team, play: PlayType) -> float:

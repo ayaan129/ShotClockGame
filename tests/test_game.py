@@ -189,17 +189,38 @@ def test_steal_only_on_defense():
     assert SituationalAction.GO_FOR_STEAL not in make_game(has_ball=True).available_situational_actions()
 
 
-def test_steal_either_wins_the_ball_or_gives_up_a_sure_score():
-    outcomes = set()
-    for seed in range(100):
+def test_steal_is_a_guess_with_three_outcomes():
+    kinds = set()
+    for seed in range(200):
         g = make_game(has_ball=False, seed=seed)
         opp_before = g.state.opp_score
-        g.go_for_steal()
+        g.go_for_steal(seed % 4)
+        st = g.last_steal
         scored = g.state.opp_score - opp_before
-        assert scored in (0, game_module.simulation.STEAL_MISS_POINTS)
+        assert st.success == (st.picked == st.ball_handler)
+        if st.kind == "steal":
+            assert scored == 0
+        elif st.kind == "three":
+            assert scored == 3
+        else:
+            assert scored == 2 + st.free_throw_made
         assert g.state.user_has_ball   # either way, the user's ball next
-        outcomes.add(scored)
-    assert outcomes == {0, game_module.simulation.STEAL_MISS_POINTS}   # both happen
+        kinds.add(st.kind)
+    assert kinds == {"steal", "three", "and_one"}
+
+
+def test_steal_needs_a_real_player():
+    with pytest.raises(ValueError):
+        make_game(has_ball=False).go_for_steal(4)
+
+
+def test_last_steal_clears_on_the_next_play():
+    g = make_game(has_ball=False)
+    g.go_for_steal(0)
+    assert g.last_steal is not None
+    if not g.state.is_over:
+        g.play_offense(PlayType.ISOLATION, ShotType.TWO)
+        assert g.last_steal is None
 
 
 

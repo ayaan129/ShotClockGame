@@ -85,7 +85,7 @@ def smart_strategy(game: Game, rng: random.Random) -> None:
         game.foul()
         return
     if need_points_fast and s.score_diff < -3:
-        game.go_for_steal()
+        game.go_for_steal(rng.randrange(len(simulation.STEAL_SPOTS)))
         return
     # Guard what the opponent likes to shoot (learned over a few games).
     _, their_shot = simulation.choose_opponent_play(
