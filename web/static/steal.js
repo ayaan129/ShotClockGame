@@ -116,6 +116,10 @@ const StealScene = (() => {
     const circle = rgb(teams.home.primary);
     const woods = WOOD.map(rgb);
     const avgWood = rgb("#d9a66b");
+    const woodAt = (board, d) => {   // each board a slightly different tone (safe for boards far off to the side)
+      const n = woods.length;
+      return woods[(((board * 7 + Math.floor((d + board * 3.7) / 9)) % n) + n) % n];
+    };
     for (let y = Math.max(floorRow, Math.ceil(Y0 + 1)); y < H; y++) {
       const z = (F * CAM_H) / (y + 0.5 - Y0);
       const d = z + CAM_D;
@@ -131,11 +135,11 @@ const StealScene = (() => {
           // a painted strip along the lines, then plain hardwood out to the stands
           const board = Math.floor((X + 100) / 1.1);
           c = ax < 29 && d < 98 ? apron
-            : mix(boardsShow ? woods[(board * 7 + Math.floor((d + board * 3.7) / 9)) % woods.length] : avgWood, [0, 0, 0], 0.06);
+            : mix(boardsShow ? woodAt(board, d) : avgWood, [0, 0, 0], 0.06);
         } else {
           const m = d > 47 ? 94 - d : d;        // the far half mirrors the near one
           const board = Math.floor((X + 100) / 1.1);
-          c = boardsShow ? woods[(board * 7 + Math.floor((d + board * 3.7) / 9)) % woods.length] : avgWood;
+          c = boardsShow ? woodAt(board, d) : avgWood;
           if (ax < 8 && m < 19) c = paint;
           if (Math.hypot(X, d - 47) < 6) c = circle;
           const onLine =
