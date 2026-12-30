@@ -32,6 +32,16 @@ app = FastAPI(title="Shot Clock")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def always_fresh_page(request, call_next):
+    """Make browsers check for a newer page, script and stylesheet on every load
+    (a quick "not modified" when nothing changed), so updates show up right away."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @dataclass
 class Session:
     game: Game
@@ -69,7 +79,7 @@ class NewGameRequest(BaseModel):
 
 
 class ActionRequest(BaseModel):
-    type: Literal["offense", "defense", "timeout", "catch_and_shoot", "hold", "foul", "steal", "run_out"]
+    type: Literal["offense", "defense", "timeout", "catch_and_shoot", "hold", "foul", "steal", "run_out", "violation"]
     play: PlayType | None = None
     shot: ShotType | None = None
     defense: DefenseType | None = None
@@ -241,6 +251,8 @@ def take_action(game_id: str, action: ActionRequest) -> dict:
                 game.go_for_steal()
             case "run_out":
                 game.run_out_clock()
+            case "violation":
+                game.shot_clock_violation()
     except ValueError as e:
         raise HTTPException(400, str(e))
     return game_view(game_id, session)

@@ -157,6 +157,17 @@ class Game:
         )
         return self._finish_possession(result)
 
+    def shot_clock_violation(self) -> str:
+        """The player ran out of time to call a play: a turnover, and the possession's
+        shot clock (or what's left of the game clock) runs off."""
+        self._require(user_has_ball=True)
+        result = PossessionResult(
+            0, min(SHOT_CLOCK, self.state.seconds_left),
+            f"{self.scenario.user_team.abbreviation} shot clock violation! Turnover.",
+            turnover=True,
+        )
+        return self._finish_possession(result)
+
     def go_for_steal(self) -> str:
         """Gamble on defense: a steal gets the ball back, a miss gives up a sure score."""
         self._require_action(SituationalAction.GO_FOR_STEAL)

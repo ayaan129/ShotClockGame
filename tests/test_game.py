@@ -249,3 +249,23 @@ def test_period_names():
     assert game_module.period_name(5) == "Overtime"
     assert game_module.period_name(6) == "Double overtime"
     assert game_module.period_name(8) == "4OT"
+
+
+def test_shot_clock_violation_is_a_turnover():
+    g = make_game(-2, 100)
+    line = g.shot_clock_violation()
+    assert "shot clock violation" in line
+    assert not g.state.user_has_ball
+    assert g.state.seconds_left == 100 - game_module.SHOT_CLOCK
+    assert g.state.user_score == game_module.BASELINE_SCORE - 2   # no points
+
+
+def test_shot_clock_violation_late_runs_out_the_game_clock():
+    g = make_game(-2, 10)
+    g.shot_clock_violation()
+    assert g.state.seconds_left == 0 and g.state.is_over
+
+
+def test_shot_clock_violation_only_on_offense():
+    with pytest.raises(ValueError):
+        make_game(has_ball=False).shot_clock_violation()

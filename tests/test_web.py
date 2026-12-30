@@ -148,3 +148,19 @@ def test_session_count_is_capped(monkeypatch):
     ids = [new_game(seed=i)["id"] for i in range(6)]
     assert len(web_app.sessions) <= 4                  # pruned before each new game is added
     assert ids[-1] in web_app.sessions
+
+
+def test_violation_over_http():
+    g = new_game(seed=7)
+    if not g["user_has_ball"]:
+        g = client.post(f"/api/games/{g['id']}/actions", json={"type": "defense", "defense": "zone"}).json()
+    if g["is_over"] or not g["user_has_ball"]:
+        return
+    res = client.post(f"/api/games/{g['id']}/actions", json={"type": "violation"})
+    assert res.status_code == 200
+    assert "shot clock violation" in res.json()["log"][-1]
+
+
+def test_page_files_are_never_stale():
+    for path in ("/", "/static/style.css", "/static/app.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache"

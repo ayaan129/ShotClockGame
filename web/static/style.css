@@ -176,21 +176,13 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   gap: 10px;
-  padding-bottom: 14px;
+  padding-bottom: 10px;
 }
+.side-screen .shotclock { margin: auto 0; }   /* centered in the space under the strip */
 .side-screen > * { position: relative; z-index: 1; }
 .side-strip { width: 100%; height: 10px; background: var(--strip); box-shadow: inset 0 -3px 0 0 var(--strip-2); }
-.side-label { font-family: var(--pixel); font-size: 10px; color: var(--muted); }
-.side-dots { display: flex; flex-direction: column; gap: 8px; }
-.lamp {
-  margin-top: auto;
-  width: 20px;
-  height: 20px;
-  background: #2a1212;
-  box-shadow: 0 0 0 3px #16191f;
-}
-.lamp.on { background: var(--red-led); box-shadow: 0 0 0 3px #16191f, 0 0 10px rgba(255, 59, 48, 0.9); }
 
 .front {
   background: #20242d;
@@ -345,9 +337,6 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
 .clock.low { animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0.45; } }
 
-/* Timeouts row under the score bar: phones only (bigger screens use the side panel). */
-.to-strip { display: none; }
-
 /* The ring band under the cube, in three pieces that follow the cube's shape:
    angled ends under the side panels and a flat front. Text scrolls around it
    as if the ring wraps all the way around the back of the board. */
@@ -442,8 +431,59 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   white-space: nowrap;
 }
 
-.to { width: 14px; height: 14px; background: #2a2f3a; display: block; }
-.to.on { background: var(--amber); box-shadow: 0 0 6px var(--amber); }
+/* ---------- Decision shot clock ---------- */
+
+/* An NBA-style shot clock: amber seconds inside a ring that drains as time
+   runs down; red under 5 seconds, with tenths. */
+.shotclock {
+  position: relative;
+  width: var(--sc-size, 72px);
+  height: var(--sc-size, 72px);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.shotclock svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.sc-track { fill: #0b0d12; stroke: #2a2410; stroke-width: 4; }
+.sc-ring {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 4;
+  stroke-dasharray: 100;
+  filter: drop-shadow(0 0 3px rgba(255, 176, 0, 0.8));
+}
+.sc-num {
+  position: relative;
+  font-family: var(--pixel);
+  font-size: calc(var(--sc-size, 72px) * 0.32);
+  color: var(--amber);
+  text-shadow: 0 0 8px rgba(255, 176, 0, 0.75);
+  font-variant-numeric: tabular-nums;
+}
+.shotclock.low .sc-ring { stroke: var(--red-led); filter: drop-shadow(0 0 3px rgba(255, 59, 48, 0.9)); }
+.shotclock.low .sc-num { color: var(--red-led); text-shadow: 0 0 8px rgba(255, 59, 48, 0.85); font-size: calc(var(--sc-size, 72px) * 0.26); }
+.shotclock.idle .sc-ring { stroke: transparent; filter: none; }
+.shotclock.idle .sc-num { color: #3a3320; text-shadow: none; }
+.shotclock.side { --sc-size: 84px; }
+.shotclock.mini { --sc-size: 46px; display: none; }   /* phones only: see the phone section */
+.shotclock.mini .sc-num { font-size: 12px; }
+.shotclock.mini.low .sc-num { font-size: 10px; }
+
+/* ---------- Timeouts: three long bars along the bottom of the board ---------- */
+
+.to-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 9px;
+  background: #0d1017;
+  border-top: 3px solid #1b2030;
+}
+.to-row.right { flex-direction: row-reverse; }
+.to-label { font-family: var(--pixel); font-size: 9px; color: var(--amber); letter-spacing: 1px; white-space: nowrap; }
+.to-bars { flex: 1; display: flex; gap: 8px; }
+.to-bar { flex: 1; height: 10px; background: #262b36; }
+.to-bar.on { background: var(--amber); box-shadow: 0 0 8px rgba(255, 176, 0, 0.7); }
 
 /* ---------- Main column ---------- */
 
@@ -688,20 +728,14 @@ button:focus-visible { outline: 4px solid var(--amber); outline-offset: 4px; }
   .side { padding: 5px 3px; }
   .side-screen { gap: 6px; padding-bottom: 8px; }
   .side-strip { height: 6px; }
-  .side-label, .side-dots { display: none; }   /* timeouts move to the row under the score bar */
-  .to-strip {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 8px 6px;
-    background: #0d1017;
-    border-top: 2px solid #1b2030;
-  }
-  .to-strip.right { justify-content: flex-end; }
-  .to-label { font-family: var(--pixel); font-size: 7px; color: var(--amber); letter-spacing: 1px; }
-  .to-pips { display: flex; gap: 5px; }
-  .to-strip .to { width: 14px; height: 8px; }
-  .lamp { width: 9px; height: 9px; }
+  /* the side panels are too thin for a readable clock: it moves next to the heading */
+  .side-screen .shotclock { display: none; }
+  .shotclock.mini { display: grid; }
+  .panel-head { align-items: center; justify-content: flex-start; gap: 10px; }
+  .to-row { gap: 8px; padding: 6px 8px 7px; border-top-width: 2px; }
+  .to-label { font-size: 7px; }
+  .to-bars { gap: 5px; }
+  .to-bar { height: 8px; }
   .front { padding: 5px; }
   .video { height: 62px; gap: 4px; }
   .message { font-size: 13px; letter-spacing: 1px; padding: 4px 8px 3px; }

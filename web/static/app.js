@@ -77,6 +77,7 @@ function newGame(mode, seed = null) {
     message = openingMessage(game);
     setTeams(game);
     render({ fresh: true });
+    ShotClock.reset();
   });
 }
 
@@ -89,6 +90,7 @@ function act(body) {
     message = describeMoment(before, game);
     react(before, game);
     render({ before });
+    ShotClock.reset();
   });
 }
 
@@ -165,6 +167,7 @@ function describeMoment(before, after) {
   const oppPts = after.opp_score - before.opp_score;
   const wasOffense = before.user_has_ball;
   if (/timeout/i.test(line)) return { text: "TIMEOUT", tone: "neutral" };
+  if (/shot clock violation/i.test(line)) return { text: "SHOT CLOCK!", tone: "bad" };
   if (/free throws/i.test(line)) {
     // Your free throws after their foul, or theirs after yours.
     const made = wasOffense ? userPts : oppPts;
@@ -254,27 +257,33 @@ function chip(team) {
 // A side panel of the cube: the team's color strip, your timeouts (the game only
 // tracks yours), and a lamp that lights for whoever has the ball.
 function sidePanel(g, team, which) {
-  const isUser = team === g.user;
-  const hasBall = !g.is_over && g.user_has_ball === isUser;
-  const dots = isUser
-    ? `<span class="side-label">T.O.</span>
-       <div class="side-dots">${timeoutPips(g)}</div>`
-    : "";
   return `
     <div class="face side ${which}">
       <div class="side-screen led-screen" style="--strip:${team.colors.primary};--strip-2:${team.colors.secondary}">
         <span class="side-strip" aria-hidden="true"></span>
-        ${dots}
-        <span class="lamp ${hasBall ? "on" : ""}" title="${hasBall ? `${esc(team.abbreviation)} ball` : ""}"></span>
+        ${shotClockHtml("side")}
       </div>
     </div>`;
 }
 
-// Your timeouts as LED pips: 3 slots in regulation, 2 in overtime.
-function timeoutPips(g) {
+// A shot-clock face: the seconds left to decide, inside a ring that drains.
+// ShotClock (below) keeps every face on the page up to date.
+function shotClockHtml(size) {
+  return `
+    <div class="shotclock ${size}" ${size === "side" ? 'aria-hidden="true"' : 'role="timer" aria-label="Seconds left to decide"'}>
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <circle class="sc-track" cx="24" cy="24" r="20"></circle>
+        <circle class="sc-ring" cx="24" cy="24" r="20" pathLength="100"></circle>
+      </svg>
+      <span class="sc-num">24</span>
+    </div>`;
+}
+
+// Your timeouts as long LED bars: 3 slots in regulation, 2 in overtime.
+function timeoutBars(g) {
   const slots = g.period > 4 ? 2 : 3;
   return Array.from({ length: slots }, (_, i) =>
-    `<span class="to ${i < g.user_timeouts ? "on" : ""}"></span>`).join("");
+    `<span class="to-bar ${i < g.user_timeouts ? "on" : ""}"></span>`).join("");
 }
 
 // One team's end of the score bar. Home sits on the left, like a real arena board.
@@ -322,9 +331,9 @@ function renderJumbotron(before) {
           </div>
           ${bugTeam(g, away, homeIsUser ? g.opp_score : g.user_score, { isUser: !homeIsUser, isHome: false })}
         </div>
-        <div class="to-strip ${homeIsUser ? "left" : "right"}" aria-label="Your timeouts: ${g.user_timeouts}">
+        <div class="to-row ${homeIsUser ? "left" : "right"}" role="img" aria-label="Your timeouts left: ${g.user_timeouts}">
           <span class="to-label">★ ${esc(g.user.abbreviation)} TIMEOUTS</span>
-          <span class="to-pips">${timeoutPips(g)}</span>
+          <span class="to-bars">${timeoutBars(g)}</span>
         </div>
       </div>
     </div>
@@ -537,7 +546,7 @@ function renderPlays(el, { hold }) {
     : "YOUR BALL. CALL A PLAY";
 
   el.innerHTML = `
-    <div class="panel-head"><h2>${heading}</h2><span class="hint">keys 1–${key - 1}</span></div>
+    <div class="panel-head">${shotClockHtml("mini")}<h2>${heading}</h2><span class="hint">keys 1–${key - 1}</span></div>
     ${hold ? '<div class="reveal inbounds">⏳ The clock will run out on this possession.</div>' : ""}
     ${g.cpu_may_foul ? `<div class="reveal strength">✋ ${esc(g.opponent.abbreviation)} is behind and may foul you to stop the clock. You'd shoot 2 free throws.</div>` : ""}
     <div class="grid">${plays}</div>
@@ -568,7 +577,7 @@ function renderShots(el) {
   })).join("");
 
   el.innerHTML = `
-    <div class="panel-head"><h2>${esc(playName.toUpperCase())}${hold ? " (LAST SHOT)" : ""}. WHICH SHOT?</h2><span class="hint">keys 2 / 3</span></div>
+    <div class="panel-head">${shotClockHtml("mini")}<h2>${esc(playName.toUpperCase())}${hold ? " (LAST SHOT)" : ""}. WHICH SHOT?</h2><span class="hint">keys 2 / 3</span></div>
     ${reveal}
     <div class="grid shots">${shots}</div>`;
 }
@@ -597,7 +606,7 @@ function renderDefense(el) {
   }
 
   el.innerHTML = `
-    <div class="panel-head"><h2>${esc(g.opponent.abbreviation)} BALL. PICK A DEFENSE</h2><span class="hint">keys 1–${key - 1}</span></div>
+    <div class="panel-head">${shotClockHtml("mini")}<h2>${esc(g.opponent.abbreviation)} BALL. PICK A DEFENSE</h2><span class="hint">keys 1–${key - 1}</span></div>
     <div class="grid">${defenses}</div>
     ${specials ? `<div class="section-label">SITUATIONAL</div><div class="grid">${specials}</div>` : ""}`;
 }
@@ -624,6 +633,75 @@ function openSummary() {
   const dialog = $("summary");
   dialog.showModal();
   $("feed").scrollTop = 0;
+}
+
+// ---------------------------------------------------------------------------
+// Decision shot clock: 24 seconds to make each call
+// ---------------------------------------------------------------------------
+
+// Starts fresh after every action. Runs out on offense: shot clock violation
+// (a turnover). Runs out on defense: a defense is picked for you. It pauses
+// while the tab is hidden and while a request is on its way.
+const SHOT_CLOCK_SECONDS = 24;
+const ShotClock = (() => {
+  let deadline = null;     // performance.now() when time is up; null when stopped
+  let paused = null;       // seconds left, while the tab is hidden
+
+  const left = () => (deadline === null ? null : Math.max(0, (deadline - performance.now()) / 1000));
+
+  function draw() {
+    const t = paused ?? left();
+    const idle = t === null;
+    const text = idle ? "--" : t > 5 ? String(Math.ceil(t)) : t.toFixed(1);
+    // the ring drains in tenth-of-a-second steps, like an LED clock
+    const share = idle ? 0 : Math.ceil(t * 10) / (SHOT_CLOCK_SECONDS * 10);
+    for (const el of document.querySelectorAll(".shotclock")) {
+      el.classList.toggle("idle", idle);
+      el.classList.toggle("low", !idle && t <= 5);
+      el.querySelector(".sc-num").textContent = text;
+      el.querySelector(".sc-ring").style.strokeDashoffset = String(100 - share * 100);
+    }
+  }
+
+  function tick() {
+    requestAnimationFrame(tick);
+    draw();
+    if (deadline !== null && paused === null && left() <= 0 && !busy) {
+      deadline = null;
+      expire();
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (deadline === null) return;
+    if (document.hidden) {
+      paused = left();
+    } else if (paused !== null) {
+      deadline = performance.now() + paused * 1000;
+      paused = null;
+    }
+  });
+
+  requestAnimationFrame(tick);
+  return {
+    reset() {
+      paused = null;
+      deadline = game && !game.is_over ? performance.now() + SHOT_CLOCK_SECONDS * 1000 : null;
+      draw();
+    },
+  };
+})();
+
+function expire() {
+  if (!game || game.is_over) return;
+  if (game.user_has_ball) {
+    toast("Shot clock violation! You ran out of time to call it.");
+    act({ type: "violation" });
+  } else {
+    const d = DEFENSES[Math.floor(Math.random() * DEFENSES.length)];
+    toast(`Out of time! Defense picked for you: ${d.name}.`);
+    act({ type: "defense", defense: d.id });
+  }
 }
 
 // ---------------------------------------------------------------------------
