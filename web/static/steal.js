@@ -2,10 +2,12 @@
 // You stand in the free-throw circle with your back to us; four of theirs spread
 // around the 3-point line, one of them holding the ball (the server decides who).
 //
-// It swaps in for the arena's own floor: the arena's stands, crowd and courtside
-// boards stay exactly where they are, and from the first row of hardwood down
-// this canvas draws the half court instead, from a low baseline camera, in the
-// same chunky 4px art pixels. Players are outlined sprites.
+// It covers the arena below its upper-deck lights (the arena's rafters, lights
+// and LED ribbon stay visible above) and draws its own 3D arena from this
+// camera: the full court, courtside boards, and rows of seats that wrap around
+// both sidelines and the far baseline in a U. Every fan is placed in feet and
+// sized by the same camera as the players, so stands near the camera are big
+// and the far end is small. Same chunky 4px art pixels; players are outlined sprites.
 //
 //   StealScene.mount(canvas, game, area)  draw it; area.bottom (css px) is how far down
 //                                         the players may stand
@@ -21,8 +23,11 @@
 //   basket at d = 5.25, 3-point arc 23.75 ft from it, corners at X = +/-22
 //   lane 16 ft wide (X -8..8), free-throw line at d = 19, circle radius 6
 //
-// The file in order: projection helpers, camera framing, the floor (backdrop),
-// player sprites, drawing one frame, the reveal animation, and the public API.
+// The stands: the boards run at X = +/-30 and d = 99. Behind them, row j of
+// seats is a U at X = +/-(30 + 3j) and d = 99 + 3j, raised 0.5 + 1.9j ft.
+//
+// The file in order: projection helpers, camera framing, the floor, the stands
+// and crowd, player sprites, drawing one frame, the reveal, and the public API.
 
 const StealScene = (() => {
   const PX = 4;                    // css px per art pixel, the same as the arena
@@ -34,6 +39,14 @@ const StealScene = (() => {
   const WOOD = ["#dba86e", "#d7a369", "#deac73", "#d4a065", "#d9a56b"];
   const LINE = [247, 243, 234];
   const INK = "#07090d";
+  const DARK = [7, 9, 13];         // far fans and seats fade toward this, like haze
+
+  const PLAYER_FT = 6.6;           // a player's height in feet, with room for the mark above
+  // The arena around the court, in feet (see the top of the file).
+  const BOARD_X = 30, BOARD_D = 99, BOARD_H = 2.6;   // courtside LED boards
+  const ROWS = 30, RUN = 3, RISE = 1.9, SEAT = 2;    // seat rows: depth, rise, seat width
+  const NEAR_D = CAM_D + 1.5;      // stands start just in front of the camera
+  const rowHeight = (j) => 0.5 + j * RISE;
 
   // Four spots just outside the arc (radius 23.75 ft around the basket), left to right.
   const SPOTS = [-62, -26, 26, 62].map((deg) => {
@@ -47,8 +60,11 @@ const StealScene = (() => {
   // middle column, F the focal length (zoom), Y0 the horizon row, CAM_H the
   // camera's height in feet.
   let W = 0, H = 0, CX = 0, F = 100, Y0 = 0, CAM_H = 12;
-  let floorRow = 0;                      // first art row of our floor: the arena's, above it, shows through
-  let bg = null;                         // the floor, rebuilt per size
+  let standsRow = 0;                     // our first art row: the arena's lights above it show through
+  let floor = null;                      // the court floor layer, rebuilt per size
+  let scenes = {};                       // finished backgrounds: rest, and up (one side's fans jumping)
+  let crowd = [];                        // crowd[j]: row j's fans, far to near
+  let cheer = null;                      // { side, t0 } once the reveal's call is in
   let teams = null;                      // { user, opp, home, away, userIsHome }
   let players = [];                      // the four opponents + you
   let anim = null;                       // the reveal's requestAnimationFrame id
@@ -94,53 +110,46 @@ const StealScene = (() => {
   // ---------------------------------------------------------------------------
 
   // Picks the zoom (F), camera height (CAM_H) and horizon (Y0) for this window:
-  //   1. Zoom out until all four players fit across the width, but never so
-  //      close that the nearest one is huge.
-  //   2. Two rows are pinned: the far floor must meet the arena's floor row
-  //      (so the stands above line up seamlessly), and the near wings' feet must
-  //      land just above the caption. The camera height that satisfies both
-  //      falls out of the projection formula.
-  //   3. If that height is too low to look right (under 8 ft), clamp it and pin
-  //      only the far edge instead.
+  //   1. Zoom in until the outer two players sit near the screen edges (so the
+  //      court fills the width), but never so far that a player is taller
+  //      than about a quarter of the window.
+  //   2. The near wings' feet land just above the caption.
+  //   3. The camera height puts the horizon just under the scoreboard, so the
+  //      far court and the stands rise up to meet it. (Narrow screens get a
+  //      higher camera, which is what lifts the stands into view there.)
   function frameCamera(area) {
     W = Math.ceil(innerWidth / PX);
     H = Math.ceil(innerHeight / PX);
     CX = W / 2;
-    floorRow = Arena.floorRow();
-    const yEdge = floorRow - 0.5;                  // the floor just past half court meets the arena's far sideline
-    const yFeet = Math.max(yEdge + 16, area.bottom / PX - 2);   // where the near wings stand
+    standsRow = Arena.standsRow();
+    const top = area.top / PX;                                   // the scoreboard's bottom edge
+    const yFeet = Math.max(top + 30, area.bottom / PX - 2);      // where the near wings stand
     const zNear = Math.min(...SPOTS.map((s) => s.d)) - CAM_D;
-    const zEdge = 60 - CAM_D;
     const spread = Math.max(...SPOTS.map((s) => Math.abs(s.X) / (s.d - CAM_D)));
-    const fitWidth = (W / 2 - 8) / spread;
-    const biggest = 4.2 * zNear;                   // nearest player at most 4.2 art px per foot
-    F = Math.max(30, Math.min(fitWidth, biggest));
-    // The two rows fix how high the camera sits: from the far edge to the wings' feet.
-    const height = (yFeet - yEdge) / (F * (1 / zNear - 1 / zEdge));
-    CAM_H = Math.min(60, Math.max(8, height));
-    // anchor the far edge to the arena's sideline when the camera can't go lower,
-    // otherwise the near wings' feet (and let the floor run up under the boards)
-    Y0 = height < 8 ? yEdge - (F * CAM_H) / zEdge : yFeet - (F * CAM_H) / zNear;
+    const fitWidth = (W / 2 - Math.max(6, W * 0.07)) / spread;
+    const fitHeight = ((0.26 * H) / PLAYER_FT) * zNear;
+    F = Math.max(30, Math.min(fitWidth, fitHeight));
+    const horizon = top + 0.05 * (yFeet - top);
+    CAM_H = Math.min(80, Math.max(7, ((yFeet - horizon) * zNear) / F));
+    Y0 = yFeet - (F * CAM_H) / zNear;
   }
 
   // ---------------------------------------------------------------------------
-  // The backdrop: the half-court floor, built once per size
+  // The floor: the full court out to the boards, built once per size
   // ---------------------------------------------------------------------------
 
   // Paints the floor one art pixel at a time, working backwards: for each
   // screen pixel, find the spot on the court it shows (the inverse of
   // project), then decide its color: wood, paint, a line, or the apron.
-  // Rows above floorRow stay transparent, so the arena canvas shows through.
+  // Past the boards it stays transparent; the stands cover that part.
   // It's slow-ish, so it runs only on mount and resize, never per frame.
-  function buildBackdrop() {
-    const off = document.createElement("canvas");
-    off.width = W; off.height = H;
-    const g = off.getContext("2d");
-
-    // the floor, pixel by pixel; everything that isn't floor stays transparent
+  function buildFloor() {
+    const layer = document.createElement("canvas");
+    layer.width = W; layer.height = H;
+    const g = layer.getContext("2d");
     const img = g.createImageData(W, H);
     const paint = shade(teams.home.primary, 0.12);
-    const apron = rgb(teams.home.primary);             // the same paint as the arena's apron
+    const apron = rgb(teams.home.primary);
     const circle = rgb(teams.home.primary);
     const woods = WOOD.map(rgb);
     const avgWood = rgb("#d9a66b");
@@ -148,23 +157,21 @@ const StealScene = (() => {
       const n = woods.length;
       return woods[(((board * 7 + Math.floor((d + board * 3.7) / 9)) % n) + n) % n];
     };
-    for (let y = Math.max(floorRow, Math.ceil(Y0 + 1)); y < H; y++) {
+    for (let y = Math.max(standsRow, Math.ceil(Y0 + 1)); y < H; y++) {
       // this screen row shows the floor at distance z (project() solved for z, h = 0)
       const z = (F * CAM_H) / (y + 0.5 - Y0);
       const d = z + CAM_D;
-      if (d > 100) continue;
+      if (d > BOARD_D) continue;
       const tol = 0.75 * Math.max(z / F, (z * z) / (F * CAM_H));   // a line is about 1 px wide
       const boardsShow = (F * 1.1) / z >= 2;                         // boards blur together far away
       const far = Math.min(1, Math.max(0, (d - 20) / 80));           // 0 near .. 1 at the far end
       for (let x = 0; x < W; x++) {
         const X = ((x + 0.5 - CX) * z) / F;     // and this column, the spot X across
         const ax = Math.abs(X);
+        if (ax > BOARD_X) continue;             // under the stands
         let c;
         if (ax > 25 + tol || d > 94 + tol) {
-          // a painted strip along the lines, then plain hardwood out to the stands
-          const board = Math.floor((X + 100) / 1.1);
-          c = ax < 29 && d < 98 ? apron
-            : mix(boardsShow ? woodAt(board, d) : avgWood, [0, 0, 0], 0.06);
+          c = apron;                            // painted out-of-bounds strip up to the boards
         } else {
           const m = d > 47 ? 94 - d : d;        // the far half mirrors the near one
           const board = Math.floor((X + 100) / 1.1);
@@ -192,12 +199,162 @@ const StealScene = (() => {
         img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255;
       }
     }
-    const floorLayer = document.createElement("canvas");
-    floorLayer.width = W; floorLayer.height = H;
-    floorLayer.getContext("2d").putImageData(img, 0, 0);
-    g.drawImage(floorLayer, 0, 0);
+    g.putImageData(img, 0, 0);
+    return layer;
+  }
 
-    // the arena's vignette, on the floor only, so the edges match the stands above
+  // ---------------------------------------------------------------------------
+  // The stands and crowd: rows of seats in a U around the court
+  // ---------------------------------------------------------------------------
+
+  // The fans, made once per game: seats every SEAT ft along each row's three
+  // sides, a few left empty, shirts mostly in home colors. Colors are faded
+  // by distance up front, since a fan's distance from the camera never changes.
+  function makeCrowd(game) {
+    const rand = seeded(`${game.id}:crowd`);
+    const pick = (list) => list[Math.floor(rand() * list.length)];
+    const shirt = () => {
+      const r = rand();
+      if (r < 0.55) return { color: teams.home.primary, side: "home" };
+      if (r < 0.80) return { color: teams.home.secondary, side: "home" };
+      if (r < 0.88) return { color: pick(["#f4f4f4", "#1d1d1d", "#6b7280"]), side: "home" };
+      return { color: teams.away.primary, side: "away" };
+    };
+    const rows = [];
+    for (let j = 0; j < ROWS; j++) {
+      const x0 = BOARD_X + j * RUN, d0 = BOARD_D + j * RUN, h = rowHeight(j);
+      const seats = [];
+      for (const side of [-1, 1]) {
+        for (let d = NEAR_D + 1; d < d0; d += SEAT) seats.push({ X: side * (x0 + 1.4), d: d + rand() * 0.4, h });
+      }
+      for (let X = -x0 + 1; X < x0; X += SEAT) seats.push({ X: X + rand() * 0.4, d: d0 + 1.4, h });
+      const fans = [];
+      for (const seat of seats) {
+        if (rand() < 0.1) continue;   // an empty seat
+        const dist = Math.hypot(seat.X, seat.d - CAM_D);
+        const haze = Math.min(0.6, Math.max(0, (dist - 40) / 260));
+        const tint = (c) => css(mix(c, DARK, haze));
+        const s = shirt();
+        fans.push({
+          ...seat, dist, side: s.side,
+          shirt: tint(rgb(s.color)), collar: tint(shade(s.color, 0.18)),
+          skin: tint(rgb(pick(SKIN))), hair: tint(rgb(pick(HAIR))),
+          hat: rand() < 0.1 ? tint(rgb(rand() < 0.5 ? teams.home.primary : teams.home.secondary)) : null,
+        });
+      }
+      fans.sort((a, b) => b.dist - a.dist);   // far first, so nearer fans overlap them
+      rows.push(fans);
+    }
+    return rows;
+  }
+
+  // A flat shape given by corners in court feet, filled in one color.
+  function poly(g, pts, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    pts.forEach(([X, d, h], i) => {
+      const p = project(X, d, h);
+      if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+    });
+    g.closePath();
+    g.fill();
+  }
+
+  // Row j's concrete: the riser face toward the court, the tread the seats sit
+  // on, and a lighter lip along its front edge. Two sides plus the far end.
+  function drawStandRow(g, j) {
+    const h = rowHeight(j), below = j ? rowHeight(j - 1) : 0;
+    const x0 = BOARD_X + j * RUN, x1 = x0 + RUN, d0 = BOARD_D + j * RUN, d1 = d0 + RUN;
+    const haze = (0.5 * j) / ROWS;
+    const face = css(mix(rgb("#151a23"), DARK, haze));
+    const tread = css(mix(rgb("#232a36"), DARK, haze));
+    const lip = css(mix(rgb("#2e3746"), DARK, haze));
+    for (const s of [-1, 1]) {
+      poly(g, [[s * x0, NEAR_D, below], [s * x0, NEAR_D, h], [s * x0, d0, h], [s * x0, d0, below]], face);
+      poly(g, [[s * x0, NEAR_D, h], [s * x1, NEAR_D, h], [s * x1, d1, h], [s * x0, d0, h]], tread);
+      poly(g, [[s * x0, NEAR_D, h], [s * (x0 + 0.3), NEAR_D, h], [s * (x0 + 0.3), d0 + 0.3, h], [s * x0, d0, h]], lip);
+    }
+    poly(g, [[-x0, d0, below], [x0, d0, below], [x0, d0, h], [-x0, d0, h]], face);
+    poly(g, [[-x0, d0, h], [x0, d0, h], [x1, d1, h], [-x1, d1, h]], tread);
+    poly(g, [[-x0, d0, h], [x0, d0, h], [x0 + 0.3, d0 + 0.3, h], [-(x0 + 0.3), d0 + 0.3, h]], lip);
+  }
+
+  // One seated fan, sized by distance; `jumping` lifts them with arms up.
+  function drawFan(g, f, jumping) {
+    const p = project(f.X, f.d, f.h + 1.3);
+    const s = p.s;
+    const bodyW = Math.max(2, Math.round(1.5 * s));
+    const bodyH = Math.max(2, Math.round(1.7 * s));
+    const head = Math.max(1, Math.round(0.8 * s));
+    const x = Math.round(p.x - bodyW / 2);
+    if (x > W + 2 || x + bodyW < -2) return;
+    const lift = jumping ? Math.max(1, Math.round(0.6 * s)) : 0;
+    const top = Math.round(p.y) - bodyH - lift;
+    if (top + bodyH < standsRow) return;
+    g.fillStyle = f.shirt;
+    g.fillRect(x, top, bodyW, bodyH);
+    if (bodyH >= 3) { g.fillStyle = f.collar; g.fillRect(x, top, bodyW, 1); }
+    const hx = x + Math.floor((bodyW - head) / 2);
+    g.fillStyle = f.skin;
+    g.fillRect(hx, top - head, head, head);
+    if (f.hat && head >= 2) {
+      g.fillStyle = f.hat;
+      g.fillRect(hx, top - head - 1, head, 2);
+    } else if (head >= 2) {
+      g.fillStyle = f.hair;
+      g.fillRect(hx, top - head, head, Math.max(1, Math.round(0.25 * s)));
+    }
+    if (jumping) {
+      const arm = Math.max(1, Math.round(0.35 * s)), armH = Math.max(2, Math.round(1.5 * s));
+      g.fillStyle = f.shirt;
+      g.fillRect(x - arm, top - armH + 1, arm, armH);
+      g.fillRect(x + bodyW, top - armH + 1, arm, armH);
+      g.fillStyle = f.skin;
+      g.fillRect(x - arm, top - armH, arm, 1);
+      g.fillRect(x + bodyW, top - armH, arm, 1);
+    }
+  }
+
+  // Courtside LED boards in home colors, along both sidelines and the far end.
+  function drawBoards(g) {
+    const face = css(shade(teams.home.primary, 0.25));
+    const mark = teams.home.secondary;   // a simple wordmark every few panels
+    const B = BOARD_H;
+    poly(g, [[-BOARD_X, BOARD_D, 0], [BOARD_X, BOARD_D, 0], [BOARD_X, BOARD_D, B], [-BOARD_X, BOARD_D, B]], face);
+    for (let X = -27; X < BOARD_X - 4; X += 12) {
+      poly(g, [[X, BOARD_D, 0.9], [X + 6, BOARD_D, 0.9], [X + 6, BOARD_D, 1.7], [X, BOARD_D, 1.7]], mark);
+    }
+    poly(g, [[-BOARD_X, BOARD_D, B - 0.3], [BOARD_X, BOARD_D, B - 0.3], [BOARD_X, BOARD_D, B], [-BOARD_X, BOARD_D, B]], INK);
+    for (const s of [-1, 1]) {
+      const X = s * BOARD_X;
+      poly(g, [[X, NEAR_D, 0], [X, BOARD_D, 0], [X, BOARD_D, B], [X, NEAR_D, B]], face);
+      for (let d = -6; d < BOARD_D - 6; d += 12) {
+        poly(g, [[X, d, 0.9], [X, d + 6, 0.9], [X, d + 6, 1.7], [X, d, 1.7]], mark);
+      }
+      poly(g, [[X, NEAR_D, B - 0.3], [X, BOARD_D, B - 0.3], [X, BOARD_D, B], [X, NEAR_D, B]], INK);
+    }
+  }
+
+  // The whole background, back to front: dark bowl, floor, seat rows from the
+  // top row down (each row's concrete, then its fans), boards, then the
+  // arena's vignette. jumpSide ("home" | "away") makes that side's fans jump.
+  function buildScene(jumpSide = null) {
+    const off = document.createElement("canvas");
+    off.width = W; off.height = H;
+    const g = off.getContext("2d");
+    g.save();
+    g.beginPath();
+    g.rect(0, standsRow, W, H - standsRow);   // the arena's lights stay visible above
+    g.clip();
+    g.fillStyle = INK;
+    g.fillRect(0, standsRow, W, H - standsRow);
+    g.drawImage(floor, 0, 0);
+    for (let j = ROWS - 1; j >= 0; j--) {
+      drawStandRow(g, j);
+      for (const f of crowd[j]) drawFan(g, f, f.side === jumpSide);
+    }
+    drawBoards(g);
+    g.restore();
     const v = g.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.35, W / 2, H * 0.55, Math.max(W, H) * 0.8);
     v.addColorStop(0, "rgba(0,0,0,0)");
     v.addColorStop(1, "rgba(0,0,0,0.55)");
@@ -363,8 +520,8 @@ const StealScene = (() => {
   // Drawing a frame
   // ---------------------------------------------------------------------------
 
-  // Paint one frame: the floor, then players sorted far to near so closer ones
-  // overlap. opts (all optional, used by the reveal):
+  // Paint one frame: the background (with one side's fans bouncing once the
+  // call is in), then players sorted far to near so closer ones overlap. opts (all optional, used by the reveal):
   //   ball   { holder } a player holding it, or { at: {x, y, s} } in flight
   //   marks  { index: color } a square over a player (green / red on your pick)
   //   ring   { index, color } a blinking ring at the real ball handler's feet
@@ -372,7 +529,9 @@ const StealScene = (() => {
     last = opts;
     const { ball = null, marks = {}, ring = null } = opts;
     ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(bg, 0, 0);
+    // a cheer flips between the jumping and seated crowd every 140 ms
+    const jumping = cheer && Math.floor((performance.now() - cheer.t0) / 140) % 2 === 0;
+    ctx.drawImage(jumping ? (scenes.up ||= buildScene(cheer.side)) : scenes.rest, 0, 0);
     const placed = players.map((pl) => ({ pl, ...project(pl.X, pl.d) })).sort((a, b) => a.y - b.y);
     for (const { pl, x, y, s } of placed) {
       if (ring && ring.index === pl.index) {
@@ -408,7 +567,7 @@ const StealScene = (() => {
   }
 
   // Size the canvas to the window, re-frame the camera, rebuild the floor and
-  // redraw the last frame. area = the free band under the scoreboard (css px).
+  // stands, and redraw the last frame. area = the free band under the scoreboard (css px).
   function layout(area) {
     frameCamera(area);
     canvas.width = W;
@@ -417,7 +576,8 @@ const StealScene = (() => {
     canvas.style.height = `${H * PX}px`;
     ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
-    bg = buildBackdrop();
+    floor = buildFloor();
+    scenes = { rest: buildScene() };   // the cheering version is built when it's needed
     frame(last);
     return { boxes: hitBoxes() };
   }
@@ -432,7 +592,8 @@ const StealScene = (() => {
   // Plays out the server's result (outcome = game.last_steal) over 1.9 seconds:
   //     0 ms   you lunge toward your pick (it gets a green or red mark)
   //   250 ms   a blinking ring shows who really had the ball
-  //   450 ms   onCall(): app.js shows COOKIES / THREE / AND 1
+  //   450 ms   onCall(): app.js shows COOKIES / THREE / AND 1, and the fans
+  //            of whoever came out ahead jump (yours on a steal, theirs on a score)
   //   500+ ms  steal: the ball flies to you; three: they shoot, the ball arcs
   //            toward the camera; and 1: they drive into the paint
   //  1900 ms   the end; onDone() fires half a second later (1.4 s with reduced
@@ -448,6 +609,9 @@ const StealScene = (() => {
     let called = false;
     const t0 = performance.now();
     cancelAnimationFrame(anim);
+    const userSide = teams.userIsHome ? "home" : "away";
+    const cheerSide = outcome.kind === "steal" ? userSide : userSide === "home" ? "away" : "home";
+    if (!reduce) scenes.up = buildScene(cheerSide);   // built now, so the animation doesn't stall
 
     const step = (now) => {
       const t = reduce ? DURATION : now - t0;
@@ -477,8 +641,12 @@ const StealScene = (() => {
         handler.d = lerp(handlerStart.d, 13.5, k);
       }
 
+      if (!called && t > 450) {
+        called = true;
+        if (!reduce) cheer = { side: cheerSide, t0: now };
+        onCall();
+      }
       frame({ ball, marks, ring });
-      if (!called && t > 450) { called = true; onCall(); }
       if (t < DURATION) {
         anim = requestAnimationFrame(step);
       } else {
@@ -500,6 +668,8 @@ const StealScene = (() => {
         away: userIsHome ? game.opponent.colors : game.user.colors,
       };
       players = makePlayers(game);
+      crowd = makeCrowd(game);
+      cheer = null;
       last = {};
       return layout(area);
     },

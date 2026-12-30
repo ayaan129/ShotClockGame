@@ -17,7 +17,7 @@
 //   Arena.cheer("home" | "away", strength)   that side's fans jump (strength 0..1)
 //   Arena.celebrate()                        green light show for a home bucket
 //   Arena.setTension(0..1)                   restless crowd late in the game
-//   Arena.floorRow()                         where the hardwood starts (steal.js meets it)
+//   Arena.standsRow()                        where the stands start (steal.js draws below it)
 //
 // Everything animates at a low FPS on purpose, for the retro look.
 
@@ -400,9 +400,9 @@ const Arena = (() => {
   if (!reduceMotion) requestAnimationFrame(loop);
 
   return {
-    // The first art-pixel row of hardwood (under the far apron and sideline), for
-    // scenes that swap in their own floor and want to meet the stands seamlessly.
-    floorRow: () => floorTop(),
+    // The first art-pixel row of the stands, just under the upper-deck lights and
+    // LED ribbon. The steal scene draws its own arena from here down.
+    standsRow: () => standsTop(),
     setTeams(homeColors, awayColors) {
       home = homeColors;
       away = awayColors;
